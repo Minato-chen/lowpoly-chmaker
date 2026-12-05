@@ -44,11 +44,21 @@ var _season_picker: OptionButton = null
 var _undo_btn: Button = null
 var _redo_btn: Button = null
 var _role_filter_btn: CheckButton = null
+var _ui_scale_btn: Button = null
+var _ui_scale_mode_idx: int = 0
+const UI_SCALE_MODES: Array = [
+	{"label": "UI: Auto", "scale": 0.0},
+	{"label": "UI: 125%", "scale": 1.25},
+	{"label": "UI: 150%", "scale": 1.50},
+	{"label": "UI: 175%", "scale": 1.75},
+	{"label": "UI: 100%", "scale": 1.00},
+]
 var _indexed_gender: String = ""
 var _indexed_show_roles: bool = true
 
 
 func _ready():
+	_fit_initial_window_for_screen()
 	_build_extra_slot_sections()
 	_build_season_toolbar()
 	_build_preview_bar_extras()
@@ -57,12 +67,78 @@ func _ready():
 	_index_ui_controls($CanvasLayer/C/HB)
 	_populate_pose_options()
 	_refresh_presets()
+	_apply_ui_scale()
 	_reset_camera()
+	var win := get_window()
+	if win and not win.size_changed.is_connected(_on_window_resized):
+		win.size_changed.connect(_on_window_resized)
 	_viewport_container.resized.connect(_apply_pixel_resolution)
 	_apply_pixel_resolution()
 	NpcMaker.connect("npc_updated", Callable(self, "_on_npc_updated"))
 	_npc_edit.create_npc("male")
 	_sync_gender_ui()
+
+
+func _fit_initial_window_for_screen():
+	var win := get_window()
+	if not win:
+		return
+	var scr := DisplayServer.window_get_current_screen()
+	var scale := DisplayServer.screen_get_scale(scr)
+	var usable := DisplayServer.screen_get_usable_rect(scr)
+	# On HiDPI displays (e.g. MacBook Air Retina 2560x1600, scale=2.0), the default 1600x960
+	# physical window is only 800x480 logical points — expand cleanly to ~92% of usable desktop.
+	if scale >= 1.5 and usable.size.x >= 2200 and win.size.x <= 1650 and win.size.y <= 1000:
+		var target_w := int(usable.size.x * 0.94)
+		var target_h := int(usable.size.y * 0.90)
+		win.size = Vector2i(target_w, target_h)
+		win.position = usable.position + (usable.size - win.size) / 2
+
+
+func _compute_auto_ui_scale() -> float:
+	var win := get_window()
+	if not win:
+		return 1.0
+	var scr := DisplayServer.window_get_current_screen()
+	var scr_scale := DisplayServer.screen_get_scale(scr)
+	if scr_scale <= 1.1:
+		return 1.0
+	var phys_w := float(win.size.x)
+	var phys_h := float(win.size.y)
+	# Fit 2x 420px sidebars + ~720px center stage cleanly (~1560 logical px wide)
+	var fit_w := phys_w / 1560.0
+	var fit_h := phys_h / 780.0
+	var preferred := scr_scale * 0.78  # ~1.56x on 2.0x MacBook Air Retina
+	return snappedf(clampf(minf(preferred, minf(fit_w, fit_h)), 1.0, 2.0), 0.05)
+
+
+func _apply_ui_scale():
+	var win := get_window()
+	if not win:
+		return
+	var mode: Dictionary = UI_SCALE_MODES[_ui_scale_mode_idx]
+	var target: float = float(mode["scale"])
+	if target <= 0.0:
+		target = _compute_auto_ui_scale()
+	if absf(win.content_scale_factor - target) > 0.01:
+		win.content_scale_factor = target
+	if _ui_scale_btn:
+		if float(mode["scale"]) <= 0.0:
+			_ui_scale_btn.text = "UI %d%%" % roundi(target * 100.0)
+		else:
+			_ui_scale_btn.text = str(mode["label"])
+
+
+func _on_window_resized():
+	if float(UI_SCALE_MODES[_ui_scale_mode_idx]["scale"]) <= 0.0:
+		_apply_ui_scale()
+	_apply_pixel_resolution()
+
+
+func _on_ui_scale_pressed():
+	_ui_scale_mode_idx = (_ui_scale_mode_idx + 1) % UI_SCALE_MODES.size()
+	_apply_ui_scale()
+	_apply_pixel_resolution()
 
 
 func _unhandled_input(event: InputEvent):
@@ -175,10 +251,19 @@ func _build_season_toolbar():
 		role_cb.text = "Roles"
 		role_cb.tooltip_text = "Show/hide role_ outfit parts in part pickers and < / > cycling"
 		role_cb.button_pressed = true
-		role_cb.custom_minimum_size.y = 30.0
+		role_cb.custom_minimum_size.y = 32.0
 		role_cb.toggled.connect(_on_role_filter_toggled)
 		trow.add_child(role_cb)
 		_role_filter_btn = role_cb
+
+		var scale_btn := Button.new()
+		scale_btn.name = "UIScaleBtn"
+		scale_btn.text = "UI Auto"
+		scale_btn.tooltip_text = "Cycle UI zoom (Auto / 125% / 150% / 175% / 100%)"
+		scale_btn.custom_minimum_size.y = 32.0
+		scale_btn.pressed.connect(_on_ui_scale_pressed)
+		trow.add_child(scale_btn)
+		_ui_scale_btn = scale_btn
 
 		left_v.add_child(trow)
 		var s_row := left_v.get_node_or_null("SeasonRow")
@@ -187,13 +272,35 @@ func _build_season_toolbar():
 
 
 func _build_preview_bar_extras():
+	var panel := get_node_or_null("CanvasLayer/C/HB/Transparent/PreviewBar/Panel") as PanelContainer
 	var hbox := get_node_or_null("CanvasLayer/C/HB/Transparent/PreviewBar/Panel/HBox") as HBoxContainer
-	if not hbox or hbox.has_node("CamPresetsSep"):
+	if not panel or not hbox or panel.has_node("BarRows"):
 		return
 
-	var sep1 := VSeparator.new()
-	sep1.name = "CamPresetsSep"
-	hbox.add_child(sep1)
+	# Keep existing HBox intact as Row 1 (preserves all test node paths under PreviewBar/Panel/HBox!),
+	# and place camera presets + Undo/Redo cleanly in Row 2 inside a VBoxContainer wrapper?
+	# Wait: keep HBox at Panel/HBox? Even cleaner: add a second compact floating Panel2 right below PreviewBar/Panel!
+	var prev_bar := panel.get_parent() as Control
+	if not prev_bar:
+		return
+	var row2_panel := PanelContainer.new()
+	row2_panel.name = "Row2Panel"
+	var bar_sb := StyleBoxFlat.new()
+	bar_sb.bg_color = Color(0.05, 0.08, 0.13, 0.88)
+	bar_sb.border_color = Color(0.24, 0.32, 0.44, 0.9)
+	bar_sb.set_border_width_all(1)
+	bar_sb.set_corner_radius_all(8)
+	bar_sb.content_margin_left = 10
+	bar_sb.content_margin_right = 10
+	bar_sb.content_margin_top = 4
+	bar_sb.content_margin_bottom = 4
+	row2_panel.add_theme_stylebox_override("panel", bar_sb)
+
+	var row2 := HBoxContainer.new()
+	row2.name = "HBox2"
+	row2.alignment = BoxContainer.ALIGNMENT_CENTER
+	row2.add_theme_constant_override("separation", 6)
+	row2_panel.add_child(row2)
 
 	for cam_def in [
 		["CamFull", "Full", "Full body view"],
@@ -207,11 +314,11 @@ func _build_preview_bar_extras():
 		btn.tooltip_text = cam_def[2]
 		btn.custom_minimum_size.y = 28.0
 		btn.pressed.connect(_on_cam_preset_pressed.bind(cam_def[1].to_lower()))
-		hbox.add_child(btn)
+		row2.add_child(btn)
 
 	var sep2 := VSeparator.new()
 	sep2.name = "UndoSep"
-	hbox.add_child(sep2)
+	row2.add_child(sep2)
 
 	var u_btn := Button.new()
 	u_btn.name = "UndoBtn"
@@ -220,7 +327,7 @@ func _build_preview_bar_extras():
 	u_btn.custom_minimum_size.y = 28.0
 	u_btn.disabled = true
 	u_btn.pressed.connect(_on_undo_pressed)
-	hbox.add_child(u_btn)
+	row2.add_child(u_btn)
 	_undo_btn = u_btn
 
 	var r_btn := Button.new()
@@ -230,19 +337,35 @@ func _build_preview_bar_extras():
 	r_btn.custom_minimum_size.y = 28.0
 	r_btn.disabled = true
 	r_btn.pressed.connect(_on_redo_pressed)
-	hbox.add_child(r_btn)
+	row2.add_child(r_btn)
 	_redo_btn = r_btn
+
+	# Anchor Row2Panel centered neatly just below PreviewBar
+	var transparent := prev_bar.get_parent() as Control
+	if transparent and not transparent.has_node("PreviewBar2"):
+		var wrap := CenterContainer.new()
+		wrap.name = "PreviewBar2"
+		wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wrap.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		wrap.offset_top = 56.0
+		wrap.offset_bottom = 96.0
+		wrap.add_child(row2_panel)
+		transparent.add_child(wrap)
 
 
 func _apply_editor_theme():
 	var ui_root := get_node_or_null("CanvasLayer/C") as Control
 	if not ui_root:
 		return
+	for side_path in ["CanvasLayer/C/HB/LeftControl", "CanvasLayer/C/HB/RightControl"]:
+		var panel := get_node_or_null(side_path) as Control
+		if panel:
+			panel.custom_minimum_size.x = 420.0
 	var theme := Theme.new()
-	theme.default_font_size = 16
+	theme.default_font_size = 17
 	for cls in ["Label", "Button", "OptionButton", "CheckButton", "LineEdit", "PopupMenu", "ColorPickerButton", "TooltipLabel"]:
-		theme.set_font_size("font_size", cls, 16)
-	theme.set_constant("v_separation", "PopupMenu", 6)
+		theme.set_font_size("font_size", cls, 17)
+	theme.set_constant("v_separation", "PopupMenu", 7)
 
 	var line_sb := StyleBoxFlat.new()
 	line_sb.bg_color = Color(0.08, 0.11, 0.16, 1.0)
@@ -301,7 +424,7 @@ func _apply_editor_theme():
 
 
 func _style_section_header(lbl: Label):
-	lbl.add_theme_font_size_override("font_size", 19)
+	lbl.add_theme_font_size_override("font_size", 20)
 	lbl.modulate = Color(0.88, 0.93, 1.0)
 
 
