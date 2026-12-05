@@ -1,0 +1,17 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+
+# Godot 4 generated cache
+**/.godot/
+*.translation
+
+# Blender & local backups
+*.blend1
+*.blend2
+*.orig
+*.bak
+*.pre_plan1
+lowpoly_chmaker/character_maker/blender/backup_baseline/

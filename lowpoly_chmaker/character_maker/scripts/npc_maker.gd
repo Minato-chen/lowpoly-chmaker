@@ -12,43 +12,46 @@ signal direct_remove_item
 
 signal npc_save
 signal npc_load
+signal npc_updated
 
 signal npc_area_entered
 signal npc_area_exited
 
 
-const BODY_PARTS = {"male":{"belt":["male_belt_1","male_belt_2","male_belt_3","male_belt_4"],
-"bodysuit":["male_body_1","male_body_2","male_body_3"],
-"browns":["male_browns_1","male_browns_2","male_browns_3","male_browns_4"],
-"cyber":["male_cyber_1", "male_cyber_2","male_cyber_3"],
-"eyes":["male_eyes_1","male_eyes_2","male_eyes_3","male_eyes_4"],
-"facial": ["male_beard_1", "male_beard_2", "male_beard_3", "male_beard_4", "male_beard_5"],
-"glasses":["male_glasses_1", "male_glasses_2", "male_glasses_3", "male_glasses_4", "male_glasses_5"],
-"hair":["male_hair_1","male_hair_2","male_hair_3","male_hair_4","male_hair_5","male_hair_6", "male_hair_7", "male_hair_8"],
-"jacket": ["male_jacket_1", "male_jacket_2"],
-"mouth":["male_mouth_1","male_mouth_2","male_mouth_3"],
-"pants":["male_pants_1","male_pants_2","male_pants_3"],
-"shirt":["male_shirt_1","male_shirt_2","male_shirt_3"],
-"shoes":["male_shoes_1","male_shoes_2"],
+const BODY_PARTS = {"male":{"belt":["male_belt_5_leather","male_belt_6_canvas","male_belt_role_workshop_toolbelt","male_belt_utility_1","male_belt_7_fannypack","male_belt_8_canteen","male_belt_9_carabiner","male_belt_role_ranger_radio"],
+"browns":["male_browns_1","male_browns_2","male_browns_3","male_browns_4","male_browns_5_thick","male_browns_6_gentle","male_browns_7_arch","male_browns_8_sharp","male_browns_9_worried","male_browns_10_furrowed"],
+"eyes":["male_eyes_1","male_eyes_2","male_eyes_3","male_eyes_4","male_eyes_5_smile","male_eyes_6_relaxed","male_eyes_7_almond","male_eyes_8_bright","male_eyes_9_focused","male_eyes_10_wink","male_eyes_11_sleepy"],
+"facial": ["male_beard_1", "male_beard_2", "male_beard_3", "male_beard_4", "male_beard_5", "male_beard_role_blacksmith_1", "male_beard_6_boxed", "male_beard_7_goatee", "male_beard_8_chinstrap", "male_beard_9_handlebar", "male_beard_10_stubble", "male_beard_11_mustache_neat", "male_beard_12_full_trim"],
+"glasses":["male_glasses_role_workshop_goggles", "male_glasses_4_sunglasses", "male_glasses_role_grocer_round", "male_glasses_role_reporter_browline", "male_glasses_5_everyday", "male_glasses_6_round", "male_glasses_7_aviator", "male_glasses_8_halfrim", "male_glasses_role_angler_polarized"],
+"hair":["male_hair_1","male_hair_2","male_hair_3","male_hair_4","male_hair_5_crop","male_hair_6_curtain","male_hair_7_sidepart","male_hair_8_manbun","male_hair_9_layered","male_hair_10_buzz","male_hair_11_quiff","male_hair_12_comma","male_hair_13_curly","male_hair_14_mullet","male_hair_15_receding","male_hair_16_balding_ring","male_hair_17_swept_senior"],
+"helmet":["male_hat_1_boonie", "male_hat_role_workshop_cap", "male_hat_2_beanie", "male_hat_role_grocer_newsboy", "male_hat_role_outfitter_trail", "male_hat_role_blacksmith_bandana", "male_hat_role_reporter_beret", "male_hat_3_baseball", "male_hat_4_straw", "male_hat_5_ushanka", "male_hat_6_pom_beanie", "male_hat_7_headband", "male_hat_role_ranger_campaign", "male_hat_role_chef_toque", "male_hat_role_angler_sun", "male_hat_8_bucket_knit", "male_hat_role_musician_fedora", "male_hat_role_forager_conical", "male_hat_role_photographer_cap", "male_hat_role_courier_cap"],
+"jacket": ["male_jacket_3_plaid", "male_jacket_4_anorak", "male_jacket_role_workshop_apron", "male_jacket_5_fleece_vest", "male_jacket_role_grocer_vest_apron", "male_jacket_role_outfitter_vest", "male_jacket_role_blacksmith_apron", "male_jacket_role_reporter_trench", "male_jacket_6_hoodie", "male_jacket_7_chore", "male_jacket_8_cardigan", "male_jacket_9_denim", "male_jacket_10_puffer_vest", "male_jacket_11_puffer", "male_jacket_12_poncho", "male_jacket_13_parka", "male_jacket_14_bomber", "male_jacket_role_ranger_vest", "male_jacket_role_chef_apron", "male_jacket_role_angler_vest", "male_jacket_15_sweater_vest", "male_jacket_16_coach", "male_jacket_17_overcoat", "male_jacket_role_musician_fringe", "male_jacket_role_forager_smock", "male_jacket_role_photographer_vest", "male_jacket_role_courier_hi_vis"],
+"mouth":["male_mouth_1","male_mouth_2","male_mouth_3","male_mouth_4_grin","male_mouth_5_smirk","male_mouth_6_calm","male_mouth_7_soft_smile","male_mouth_8_open_laugh","male_mouth_9_pout","male_mouth_10_surprise"],
+"pants":["male_pants_3_cargo","male_pants_role_workshop_doubleknee","male_pants_4_hiking_shorts","male_pants_role_grocer_slacks","male_pants_role_blacksmith_trousers","male_pants_5_jeans","male_pants_6_chino","male_pants_7_sweatpants","male_pants_8_wide","male_pants_9_cargo_shorts","male_pants_10_carpenter","male_pants_11_corduroy","male_pants_12_cropped_chino","male_pants_role_ranger_patrol","male_pants_role_chef_check","male_pants_role_angler_waders","male_pants_13_jogger_cargo","male_pants_14_athletic_shorts"],
+"shirt":["male_shirt_4_plaid_inner","male_shirt_5_henley","male_shirt_role_workshop_chambray","male_shirt_role_grocer_standcollar","male_shirt_role_outfitter_field","male_shirt_role_blacksmith_tunic","male_shirt_role_reporter_necktie","male_shirt_6_crewtee","male_shirt_7_knit","male_shirt_8_polo","male_shirt_9_turtleneck","male_shirt_10_oxford","male_shirt_11_striped","male_shirt_12_pocket_tee","male_shirt_role_ranger_uniform","male_shirt_role_chef_coat","male_shirt_13_aloha","male_shirt_14_raglan","male_shirt_15_tank","male_shirt_16_camp_tee","male_shirt_17_stripe_tee","male_shirt_18_safari_short","male_shirt_19_tiedye_tee","male_shirt_role_courier_polo"],
+"shoes":["male_shoes_3_hiking","male_shoes_role_workshop_mocboot","male_shoes_4_camp_clog","male_shoes_role_grocer_oxford","male_shoes_role_blacksmith_boots","male_shoes_5_sneakers","male_shoes_6_loafers","male_shoes_7_hightop","male_shoes_8_chelsea","male_shoes_9_rain_boots","male_shoes_10_camp_sandals","male_shoes_role_ranger_boots","male_shoes_role_chef_clogs","male_shoes_role_angler_boots"],
+"back":["male_back_1_hiking_pack","male_back_2_daypack","male_back_3_bedroll","male_back_4_messenger","male_back_role_musician_guitar","male_back_role_forager_basket"],
+"neck":["male_neck_1_scarf","male_neck_2_bandana","male_neck_3_towel","male_neck_4_camera","male_neck_role_photographer_camera","male_neck_role_courier_badge"],
 "animation": {
 "standing": ["male_idle_1", "male_idle_2", "male_idle_3", "male_idle_4"],
 "seated": ["male_seat_1", "male_seat_2", "male_seat_3"],
 "working": ["male_working_1", "male_working_2", "male_working_3", "male_working_4"],
 "sleeping": ["male_sleep"]}},
-"female":{"belt":["female_belt_1","female_belt_2","female_belt_3", "female_belt_3"],
-"bodysuit":["female_body_1","female_body_2","female_body_3","female_body_4"],
-"browns":["female_browns_1","female_browns_2","female_browns_3","female_browns_4"],
-"cyber":["female_cyber_1", "female_cyber_2","female_cyber_3"],
-"eyes":["female_eye_1","female_eye_2","female_eye_3"],
-"glasses":["female_glasses_1", "female_glasses_2", "female_glasses_3", "female_glasses_4", "female_glasses_5", "female_glasses_6"],
-"hair":["female_hair_1","female_hair_2","female_hair_3","female_hair_4","female_hair_5","female_hair_6", "female_hair_7", "female_hair_8", "female_hair_9"],
-"jacket": ["female_jacket_1", "female_jacket_2"],
-"mouth":["female_mouth_1","female_mouth_2","female_mouth_3","female_mouth_4"],
-"pants":["female_pants_1","female_pants_2","female_pants_3","female_pants_4"],
-"shirt":["female_shirt_1","female_shirt_2","female_shirt_3","female_shirt_4","female_shirt_5"],
-"shoes":["female_shoes_1","female_shoes_2","female_shoes_3"],
+"female":{"belt":["female_belt_5_leather","female_belt_6_canvas","female_belt_role_workshop_toolbelt","female_belt_utility_1","female_belt_7_fannypack","female_belt_8_canteen","female_belt_9_carabiner","female_belt_role_ranger_radio"],
+"browns":["female_browns_1","female_browns_2","female_browns_3","female_browns_4","female_browns_5_thick","female_browns_6_gentle","female_browns_7_arch","female_browns_8_sharp","female_browns_9_worried","female_browns_10_furrowed"],
+"eyes":["female_eye_1","female_eye_2","female_eye_3","female_eye_4_smile","female_eye_5_relaxed","female_eye_6_almond","female_eye_7_bright","female_eye_8_focused","female_eye_9_wink","female_eye_10_sleepy"],
+"glasses":["female_glasses_role_workshop_goggles", "female_glasses_4_sunglasses", "female_glasses_role_grocer_round", "female_glasses_role_reporter_browline", "female_glasses_5_everyday", "female_glasses_6_round", "female_glasses_7_aviator", "female_glasses_8_halfrim", "female_glasses_role_angler_polarized"],
+"hair":["female_hair_1","female_hair_2","female_hair_3","female_hair_4","female_hair_5","female_hair_6", "female_hair_7", "female_hair_8", "female_hair_9_frenchbob", "female_hair_10_ponytail", "female_hair_11_lowbun", "female_hair_12_braids", "female_hair_13_waves", "female_hair_14_pixie", "female_hair_15_clavicle", "female_hair_16_halfup", "female_hair_17_buns", "female_hair_18_wolf", "female_hair_19_grandma_bun", "female_hair_20_short_perm", "female_hair_21_bob_mature"],
+"helmet":["female_hat_1_boonie", "female_hat_role_workshop_cap", "female_hat_2_beanie", "female_hat_role_grocer_newsboy", "female_hat_role_outfitter_trail", "female_hat_role_blacksmith_bandana", "female_hat_role_reporter_beret", "female_hat_3_baseball", "female_hat_4_straw", "female_hat_5_ushanka", "female_hat_6_pom_beanie", "female_hat_7_headband", "female_hat_role_ranger_campaign", "female_hat_role_chef_toque", "female_hat_role_angler_sun", "female_hat_8_bucket_knit", "female_hat_role_musician_fedora", "female_hat_role_forager_conical", "female_hat_role_photographer_cap", "female_hat_role_courier_cap"],
+"jacket": ["female_jacket_3_plaid", "female_jacket_4_anorak", "female_jacket_role_workshop_apron", "female_jacket_5_fleece_vest", "female_jacket_role_grocer_vest_apron", "female_jacket_role_outfitter_vest", "female_jacket_role_blacksmith_apron", "female_jacket_role_reporter_trench", "female_jacket_6_hoodie", "female_jacket_7_chore", "female_jacket_8_cardigan", "female_jacket_9_denim", "female_jacket_10_puffer_vest", "female_jacket_11_puffer", "female_jacket_12_poncho", "female_jacket_13_parka", "female_jacket_14_bomber", "female_jacket_role_ranger_vest", "female_jacket_role_chef_apron", "female_jacket_role_angler_vest", "female_jacket_15_sweater_vest", "female_jacket_16_coach", "female_jacket_17_overcoat", "female_jacket_role_musician_fringe", "female_jacket_role_forager_smock", "female_jacket_role_photographer_vest", "female_jacket_role_courier_hi_vis"],
+"mouth":["female_mouth_1","female_mouth_2","female_mouth_3","female_mouth_4","female_mouth_5_grin","female_mouth_6_smirk","female_mouth_7_calm","female_mouth_8_soft_smile","female_mouth_9_open_laugh","female_mouth_10_pout","female_mouth_11_surprise"],
+"pants":["female_pants_4_cargo","female_pants_role_workshop_doubleknee","female_pants_5_hiking_shorts","female_pants_role_grocer_slacks","female_pants_role_blacksmith_trousers","female_pants_6_jeans","female_pants_7_chino","female_pants_8_sweatpants","female_pants_9_midi_skirt","female_pants_10_wide","female_pants_11_cargo_shorts","female_pants_12_pleated_skirt","female_pants_13_cropped_wide","female_pants_role_ranger_patrol","female_pants_role_chef_check","female_pants_role_angler_waders","female_pants_14_jogger_cargo","female_pants_15_denim_skirt"],
+"shirt":["female_shirt_6_plaid_inner","female_shirt_7_henley","female_shirt_role_workshop_chambray","female_shirt_role_grocer_standcollar","female_shirt_role_outfitter_field","female_shirt_role_blacksmith_tunic","female_shirt_role_reporter_necktie","female_shirt_8_crewtee","female_shirt_9_knit","female_shirt_10_polo","female_shirt_11_turtleneck","female_shirt_12_oxford","female_shirt_13_striped","female_shirt_14_tank","female_shirt_role_ranger_uniform","female_shirt_role_chef_coat","female_shirt_15_aloha","female_shirt_16_raglan","female_shirt_17_camp_tee","female_shirt_18_stripe_tee","female_shirt_19_safari_short","female_shirt_20_tiedye_tee","female_shirt_21_ringer_tee","female_shirt_role_courier_polo"],
+"shoes":["female_shoes_4_hiking","female_shoes_role_workshop_mocboot","female_shoes_5_camp_clog","female_shoes_role_grocer_oxford","female_shoes_role_blacksmith_boots","female_shoes_6_sneakers","female_shoes_7_loafers","female_shoes_8_hightop","female_shoes_9_chelsea","female_shoes_10_rain_boots","female_shoes_11_camp_sandals","female_shoes_role_ranger_boots","female_shoes_role_chef_clogs","female_shoes_role_angler_boots"],
+"back":["female_back_1_hiking_pack","female_back_2_daypack","female_back_3_bedroll","female_back_4_messenger","female_back_role_musician_guitar","female_back_role_forager_basket"],
+"neck":["female_neck_1_scarf","female_neck_2_bandana","female_neck_3_towel","female_neck_4_camera","female_neck_role_photographer_camera","female_neck_role_courier_badge"],
 "animation":{
-"standing": ["female_idle_1", "female_idle_2", "female_idle_3", "female_idle_3"],
+"standing": ["female_idle_1", "female_idle_2", "female_idle_3", "female_idle_4"],
 "seated": ["female_seat_1", "female_seat_2", "female_seat_3"],
 "working": ["female_working_1", "female_working_2", "female_working_3", "female_working_4"],
 "sleeping": ["female_sleep"]}}}
@@ -59,7 +62,83 @@ const PERSONA = {
 "SKIN_COLOR" : ["dfd2c8", "ffe4d1", "ffc399", "ebc2a6", "e2c1aa", "ffcba7","ffba8a", "e19d66","bf7942","935d34","6d4425"],
 "EYES_COLOR" : ["0b0908","21140a","4e2e18","5d5737","1c4522","144954","2d393f"],
 "MOUTH_COLOR" : ["a44c2e", "994220", "e26060", "de4d4d", "ca3636", "881919"],
-"HAIR_COLOR" : ["adadad", "e1dd78", "d45d2e", "92562b", "6a4830", "2a221f", "531103", "353535","141414"]}
+"HAIR_COLOR" : ["adadad", "c6c4be", "8e8a84", "e1dd78", "d45d2e", "92562b", "6a4830", "2a221f", "531103", "353535","141414"]}
+
+const SENIOR_HAIR_COLORS := ["d4d2cc", "b5b2aa", "8f8c86", "6b6863", "c8c2b6"]
+const SENIOR_HAIR_SUFFIXES := ["_receding", "_balding_ring", "_swept_senior", "_grandma_bun", "_short_perm", "_bob_mature"]
+
+const SEASON_KEYS: Array[String] = ["all", "spring", "summer", "autumn", "winter"]
+const SEASON_LABELS: Array[String] = ["Season: All", "Spring", "Summer", "Autumn", "Winter"]
+
+const SEASON_PALETTES := {
+	"spring": ["7ea681", "b5c99a", "e8dfca", "89a8b2", "d6a99d", "607d8b", "c9b79c", "5c7c66"],
+	"summer": ["e6ccb2", "7fb3b8", "d9a05b", "8fb996", "e07a5f", "f2e8cf", "5c8ab5", "d4b483"],
+	"autumn": ["9c6644", "b07d4f", "7f5539", "6b705c", "a47148", "bc6c25", "5c6b57", "8d5b4c"],
+	"winter": ["3d4c5c", "5b6b7c", "7a3b3b", "3c5446", "6b5b4e", "4a4e57", "8b6e54", "d9d4cc"],
+}
+
+const SEASON_RULES := {
+	"spring": {
+		"jacket_chance": 0.55,
+		"helmet_chance": 0.30,
+		"glasses_chance": 0.28,
+		"back_chance": 0.45,
+		"neck_chance": 0.30,
+		"belt_chance": 0.48,
+		"shirt": ["_crewtee", "_polo", "_henley", "_oxford", "_striped", "_raglan", "_pocket_tee", "_camp_tee", "_stripe_tee", "_safari_short", "_ringer_tee", "_plaid_inner"],
+		"jacket": ["_plaid", "_anorak", "_hoodie", "_chore", "_cardigan", "_denim", "_poncho", "_bomber", "_sweater_vest", "_coach"],
+		"pants": ["_jeans", "_chino", "_cargo", "_wide", "_carpenter", "_cropped_chino", "_cropped_wide", "_jogger_cargo", "_midi_skirt", "_pleated_skirt", "_denim_skirt"],
+		"shoes": ["_sneakers", "_loafers", "_hightop", "_hiking", "_camp_clog", "_rain_boots"],
+		"helmet": ["_boonie", "_baseball", "_headband", "_bucket_knit"],
+		"back": ["_daypack", "_messenger", "_hiking_pack", "_bedroll"],
+		"neck": ["_bandana", "_camera", "_towel"],
+	},
+	"summer": {
+		"jacket_chance": 0.10,
+		"helmet_chance": 0.42,
+		"glasses_chance": 0.45,
+		"back_chance": 0.48,
+		"neck_chance": 0.36,
+		"belt_chance": 0.52,
+		"shirt": ["_crewtee", "_polo", "_pocket_tee", "_aloha", "_tank", "_camp_tee", "_stripe_tee", "_safari_short", "_tiedye_tee", "_ringer_tee"],
+		"jacket": ["_poncho", "_denim", "_cardigan"],
+		"pants": ["_hiking_shorts", "_cargo_shorts", "_athletic_shorts", "_cropped_chino", "_cropped_wide", "_pleated_skirt", "_denim_skirt", "_chino"],
+		"shoes": ["_camp_sandals", "_sneakers", "_camp_clog", "_loafers", "_rain_boots"],
+		"helmet": ["_straw", "_boonie", "_baseball", "_headband"],
+		"back": ["_daypack", "_bedroll", "_messenger", "_hiking_pack"],
+		"neck": ["_towel", "_bandana", "_camera"],
+	},
+	"autumn": {
+		"jacket_chance": 0.78,
+		"helmet_chance": 0.36,
+		"glasses_chance": 0.30,
+		"back_chance": 0.44,
+		"neck_chance": 0.45,
+		"belt_chance": 0.45,
+		"shirt": ["_plaid_inner", "_henley", "_knit", "_turtleneck", "_oxford", "_striped", "_raglan", "_crewtee", "_camp_tee"],
+		"jacket": ["_plaid", "_anorak", "_fleece_vest", "_hoodie", "_chore", "_cardigan", "_denim", "_puffer_vest", "_bomber", "_sweater_vest", "_coach", "_overcoat"],
+		"pants": ["_jeans", "_chino", "_cargo", "_sweatpants", "_wide", "_carpenter", "_corduroy", "_jogger_cargo", "_midi_skirt"],
+		"shoes": ["_hiking", "_chelsea", "_hightop", "_loafers", "_sneakers", "_rain_boots"],
+		"helmet": ["_beanie", "_bucket_knit", "_boonie", "_baseball", "_pom_beanie"],
+		"back": ["_hiking_pack", "_daypack", "_messenger", "_bedroll"],
+		"neck": ["_scarf", "_bandana", "_camera"],
+	},
+	"winter": {
+		"jacket_chance": 0.94,
+		"helmet_chance": 0.58,
+		"glasses_chance": 0.25,
+		"back_chance": 0.40,
+		"neck_chance": 0.68,
+		"belt_chance": 0.35,
+		"shirt": ["_turtleneck", "_knit", "_oxford", "_striped", "_henley", "_plaid_inner"],
+		"jacket": ["_parka", "_puffer", "_overcoat", "_puffer_vest", "_fleece_vest", "_hoodie", "_chore", "_bomber", "_cardigan"],
+		"pants": ["_corduroy", "_jeans", "_cargo", "_sweatpants", "_carpenter", "_wide", "_jogger_cargo"],
+		"shoes": ["_hiking", "_chelsea", "_hightop", "_rain_boots"],
+		"helmet": ["_ushanka", "_pom_beanie", "_beanie", "_bucket_knit"],
+		"back": ["_hiking_pack", "_daypack", "_bedroll"],
+		"neck": ["_scarf", "_bandana"],
+	},
+}
 
 const SHOES_COLOR = ["181818", "424242", "210505", "2f1a08", "062524", "39270d", "989898"]
 
@@ -113,3 +192,181 @@ func get_color_by_style(style: String):
 func get_animation(npc_type: String, animation_group: String):
 	var animation_selected = BODY_PARTS[npc_type].animation[animation_group][randi()%BODY_PARTS[npc_type].animation[animation_group].size()]
 	return animation_selected
+
+
+func get_randomizable_parts(npc_type: String, slot: String) -> Array:
+	if not BODY_PARTS.has(npc_type) or not BODY_PARTS[npc_type].has(slot):
+		return []
+	var pool: Array = []
+	for part_name in BODY_PARTS[npc_type][slot]:
+		if typeof(part_name) == TYPE_STRING and String(part_name).find("role_") == -1:
+			pool.append(part_name)
+	return pool
+
+
+func pick_random_part(npc_type: String, slot: String) -> String:
+	var pool: Array = get_randomizable_parts(npc_type, slot)
+	if pool.is_empty():
+		return ""
+	return String(pool[randi() % pool.size()])
+
+
+func is_overshirt_jacket(part_key: String) -> bool:
+	return part_key.ends_with("_jacket_3_plaid")
+
+
+func is_belt_covered_jacket(part_key: String) -> bool:
+	return (
+		part_key.ends_with("_jacket_3_plaid")
+		or part_key.ends_with("_jacket_4_anorak")
+		or part_key.ends_with("_jacket_5_fleece_vest")
+		or part_key.ends_with("_jacket_6_hoodie")
+		or part_key.ends_with("_jacket_7_chore")
+		or part_key.ends_with("_jacket_8_cardigan")
+		or part_key.ends_with("_jacket_10_puffer_vest")
+		or part_key.ends_with("_jacket_11_puffer")
+		or part_key.ends_with("_jacket_12_poncho")
+		or part_key.ends_with("_jacket_13_parka")
+		or part_key.ends_with("_jacket_15_sweater_vest")
+		or part_key.ends_with("_jacket_16_coach")
+		or part_key.ends_with("_jacket_17_overcoat")
+		or part_key.ends_with("_jacket_role_workshop_apron")
+		or part_key.ends_with("_jacket_role_grocer_vest_apron")
+		or part_key.ends_with("_jacket_role_blacksmith_apron")
+		or part_key.ends_with("_jacket_role_reporter_trench")
+		or part_key.ends_with("_jacket_role_chef_apron")
+		or part_key.ends_with("_jacket_role_angler_vest")
+		or part_key.ends_with("_jacket_role_forager_smock")
+		or part_key.ends_with("_jacket_role_courier_hi_vis")
+	)
+
+
+const LEGACY_PART_FALLBACK := {
+	"male_hair_5": "male_hair_5_crop",
+	"male_hair_7": "male_hair_6_curtain",
+	"male_hair_8": "male_hair_7_sidepart",
+	"female_hair_9": "female_hair_9_frenchbob",
+	"male_shirt_1": "male_shirt_6_crewtee",
+	"male_shirt_2": "male_shirt_7_knit",
+	"male_shirt_3": "male_shirt_8_polo",
+	"male_jacket_1": "male_jacket_7_chore",
+	"male_jacket_2": "male_jacket_6_hoodie",
+	"male_pants_1": "male_pants_5_jeans",
+	"male_pants_2": "male_pants_6_chino",
+	"male_shoes_1": "male_shoes_5_sneakers",
+	"male_shoes_2": "male_shoes_6_loafers",
+	"male_belt_1": "male_belt_5_leather",
+	"male_belt_2": "male_belt_5_leather",
+	"male_belt_3": "male_belt_6_canvas",
+	"male_belt_4": "male_belt_6_canvas",
+	"male_glasses_1": "male_glasses_5_everyday",
+	"male_glasses_3": "male_glasses_5_everyday",
+	"female_body_1": "female_shirt_8_crewtee",
+	"female_body_2": "female_shirt_8_crewtee",
+	"female_shirt_1": "female_shirt_8_crewtee",
+	"female_shirt_2": "female_shirt_9_knit",
+	"female_shirt_3": "female_shirt_10_polo",
+	"female_shirt_4": "female_shirt_9_knit",
+	"female_shirt_5": "female_shirt_8_crewtee",
+	"female_jacket_1": "female_jacket_7_chore",
+	"female_jacket_2": "female_jacket_6_hoodie",
+	"female_pants_1": "female_pants_6_jeans",
+	"female_pants_2": "female_pants_7_chino",
+	"female_pants_3": "female_pants_6_jeans",
+	"female_shoes_1": "female_shoes_6_sneakers",
+	"female_shoes_2": "female_shoes_6_sneakers",
+	"female_shoes_3": "female_shoes_7_loafers",
+	"female_belt_1": "female_belt_5_leather",
+	"female_belt_2": "female_belt_5_leather",
+	"female_belt_3": "female_belt_6_canvas",
+	"female_belt_4": "female_belt_6_canvas",
+	"female_glasses_2": "female_glasses_5_everyday",
+	"female_glasses_3": "female_glasses_5_everyday",
+}
+
+
+static func resolve_part_key(part_key: String) -> String:
+	return String(LEGACY_PART_FALLBACK.get(part_key, part_key))
+
+
+func pick_random_shirt_for_jacket(npc_type: String, jacket_key: String) -> String:
+	var is_plaid := is_overshirt_jacket(jacket_key)
+	var is_anorak := jacket_key.ends_with("_jacket_4_anorak")
+	if not is_plaid and not is_anorak:
+		return pick_random_part(npc_type, "shirt")
+	var pool: Array = []
+	for part_name in get_randomizable_parts(npc_type, "shirt"):
+		var s := String(part_name)
+		if s.ends_with("_plaid_inner"):
+			continue
+		pool.append(s)
+	if pool.is_empty():
+		return pick_random_part(npc_type, "shirt")
+	return String(pool[randi() % pool.size()])
+
+
+func is_senior_hair(hair_key: String) -> bool:
+	for suf in SENIOR_HAIR_SUFFIXES:
+		if hair_key.ends_with(suf):
+			return true
+	return false
+
+
+func get_hair_color_for_hair(hair_key: String) -> String:
+	if is_senior_hair(hair_key) and randf() < 0.72:
+		return String(SENIOR_HAIR_COLORS[randi() % SENIOR_HAIR_COLORS.size()])
+	return get_hair_color()
+
+
+func get_season_color(season: String, fallback_style: String = "EARTH") -> Color:
+	var sk := season.to_lower()
+	if not SEASON_PALETTES.has(sk):
+		return get_color_by_style(fallback_style)
+	var pal: Array = SEASON_PALETTES[sk]
+	var cc := Color(String(pal[randi() % pal.size()]))
+	var v1: float = clamp(cc.r + 0.04 - (0.08 * randf()), 0.0, 1.0)
+	var v2: float = clamp(cc.g + 0.04 - (0.08 * randf()), 0.0, 1.0)
+	var v3: float = clamp(cc.b + 0.04 - (0.08 * randf()), 0.0, 1.0)
+	return Color(v1, v2, v3)
+
+
+func get_randomizable_parts_for_season(npc_type: String, slot: String, season: String = "all") -> Array:
+	var base_pool: Array = get_randomizable_parts(npc_type, slot)
+	var sk := season.to_lower()
+	if sk == "" or sk == "all" or not SEASON_RULES.has(sk):
+		return base_pool
+	var rule: Dictionary = SEASON_RULES[sk]
+	if not rule.has(slot):
+		return base_pool
+	var suffixes: Array = rule[slot]
+	var filtered: Array = []
+	for part_name in base_pool:
+		var pn := String(part_name)
+		for suf in suffixes:
+			if pn.ends_with(String(suf)):
+				filtered.append(pn)
+				break
+	return filtered if not filtered.is_empty() else base_pool
+
+
+func pick_random_part_for_season(npc_type: String, slot: String, season: String = "all") -> String:
+	var pool: Array = get_randomizable_parts_for_season(npc_type, slot, season)
+	if pool.is_empty():
+		return ""
+	return String(pool[randi() % pool.size()])
+
+
+func pick_random_shirt_for_season_and_jacket(npc_type: String, jacket_key: String, season: String = "all") -> String:
+	var pool: Array = get_randomizable_parts_for_season(npc_type, "shirt", season)
+	var is_plaid := is_overshirt_jacket(jacket_key)
+	var is_anorak := jacket_key.ends_with("_jacket_4_anorak")
+	if is_plaid or is_anorak:
+		var clean: Array = []
+		for p in pool:
+			if not String(p).ends_with("_plaid_inner"):
+				clean.append(p)
+		if not clean.is_empty():
+			pool = clean
+	if pool.is_empty():
+		return pick_random_shirt_for_jacket(npc_type, jacket_key)
+	return String(pool[randi() % pool.size()])

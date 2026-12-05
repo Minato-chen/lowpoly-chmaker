@@ -1,8 +1,8 @@
-extends Spatial
+extends Node3D
 
-const node_root: String = "Armature_female/Skeleton/"
+const node_root: String = "Armature_female/Skeleton3D/"
 const body_node: String = "type_1"
-const item_path: String = "Armature_female/Skeleton/female_"
+const item_path: String = "Armature_female/Skeleton3D/female_"
 
 const BROWNS: int = 4
 const EYES: int = 4
@@ -23,9 +23,9 @@ func _ready():
 
 
 func hide_all():
-	for i in $Armature_female/Skeleton.get_children():
+	for i in $Armature_female/Skeleton3D.get_children():
 		i.hide()
-	$Armature_female/Skeleton/female_type_1.show()
+	$Armature_female/Skeleton3D/female_type_1.show()
 
 	print(get_node(item_path + body_node))
 

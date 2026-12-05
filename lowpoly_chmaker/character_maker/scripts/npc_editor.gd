@@ -1,25 +1,567 @@
-extends Spatial
+extends Node3D
+
+const CAMPFIRE_SHADER := preload("res://character_maker/shaders/campfire_pixel_preview.gdshader")
+
+const POSE_KEYS: Array[String] = ["standing", "seated", "working", "sleeping", "rest"]
+const POSE_LABELS: Array[String] = ["Standing", "Seated", "Working", "Sleeping", "Rest"]
+
+const DEFAULT_YAW := 0.0
+const DEFAULT_PITCH := -0.117
+const DEFAULT_DIST := 1.88
+const DEFAULT_TARGET_Y := 0.96
+const CAMPFIRE_VIRTUAL_HEIGHT := 270.0
+
+@onready var _viewport_container: SubViewportContainer = $PixelStageLayer/PixelViewportContainer
+@onready var _preview_viewport: SubViewport = $PixelStageLayer/PixelViewportContainer/PreviewViewport
+@onready var _npc_edit = $PixelStageLayer/PixelViewportContainer/PreviewViewport/Character/NPCEdit
+@onready var _stage: Node3D = $PixelStageLayer/PixelViewportContainer/PreviewViewport/Stage
+
+var _cam_yaw: float = DEFAULT_YAW
+var _cam_pitch: float = DEFAULT_PITCH
+var _cam_dist: float = DEFAULT_DIST
+var _cam_target_y: float = DEFAULT_TARGET_Y
+
+var _active_pose: String = "standing"
+var _active_season: String = "all"
+var _campfire_preview_enabled: bool = false
+var _pixel_res_enabled: bool = false
+
+var _color_pickers: Dictionary = {}
+var _rough_sliders: Dictionary = {}
+var _metal_sliders: Dictionary = {}
+var _part_labels: Dictionary = {}
+var _season_picker: OptionButton = null
 
 
 func _ready():
-	$Character/NPCEdit.create_npc("male")
-#	NpcMaker.connect("set_color", self, "set_color")
+	_build_extra_slot_sections()
+	_build_season_toolbar()
+	_apply_editor_theme()
+	_index_ui_controls($CanvasLayer/C/HB)
+	_populate_pose_options()
+	_refresh_presets()
+	_reset_camera()
+	_viewport_container.resized.connect(_apply_pixel_resolution)
+	_apply_pixel_resolution()
+	NpcMaker.connect("npc_updated", Callable(self, "_on_npc_updated"))
+	_npc_edit.create_npc("male")
+	_sync_gender_ui()
+
+
+func _rebind_slot_recursive(node: Node, slot_name: String):
+	var cur = node.get("item_type")
+	if cur is String and cur != "":
+		node.set("item_type", slot_name)
+	for child in node.get_children():
+		_rebind_slot_recursive(child, slot_name)
+
+
+func _build_extra_slot_sections():
+	var right_v := get_node_or_null("CanvasLayer/C/HB/RightControl/M/S/V") as VBoxContainer
+	if not right_v:
+		return
+	var helmet_sec := right_v.get_node_or_null("Helmet") as Control
+	if not helmet_sec:
+		return
+	for pair in [["Back", "Back / Gear", "back"], ["Neck", "Neck / Scarf", "neck"]]:
+		var node_name: String = pair[0]
+		var title: String = pair[1]
+		var slot: String = pair[2]
+		if right_v.has_node(node_name):
+			continue
+		var cloned := helmet_sec.duplicate() as Control
+		cloned.name = node_name
+		var lbl := cloned.get_node_or_null("Label") as Label
+		if lbl:
+			lbl.text = title
+		_rebind_slot_recursive(cloned, slot)
+		right_v.add_child(cloned)
+
+
+func _build_season_toolbar():
+	var left_v := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V") as VBoxContainer
+	if not left_v or left_v.has_node("SeasonRow"):
+		return
+	var row := HBoxContainer.new()
+	row.name = "SeasonRow"
+	row.add_theme_constant_override("separation", 6)
+
+	var opt := OptionButton.new()
+	opt.name = "SeasonPicker"
+	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt.fit_to_longest_item = false
+	opt.clip_text = true
+	opt.custom_minimum_size = Vector2(120.0, 32.0)
+	for lbl in NpcMaker.SEASON_LABELS:
+		opt.add_item(lbl)
+	opt.select(0)
+	opt.item_selected.connect(_on_season_selected)
+	row.add_child(opt)
+	_season_picker = opt
+
+	var gen_btn := Button.new()
+	gen_btn.name = "GenPool"
+	gen_btn.text = "Gen Pool"
+	gen_btn.tooltip_text = "Generate non-duplicate seasonal guest .npc presets (4M+4F per season)"
+	gen_btn.custom_minimum_size.y = 32.0
+	gen_btn.pressed.connect(_on_gen_pool_pressed)
+	row.add_child(gen_btn)
+
+	left_v.add_child(row)
+	var cf_row := left_v.get_node_or_null("CampfireRow")
+	if cf_row:
+		left_v.move_child(row, cf_row.get_index() + 1)
+
+
+func _apply_editor_theme():
+	var ui_root := get_node_or_null("CanvasLayer/C") as Control
+	if not ui_root:
+		return
+	var theme := Theme.new()
+	theme.default_font_size = 16
+	for cls in ["Label", "Button", "OptionButton", "CheckButton", "LineEdit", "PopupMenu", "ColorPickerButton", "TooltipLabel"]:
+		theme.set_font_size("font_size", cls, 16)
+	theme.set_constant("v_separation", "PopupMenu", 6)
+
+	var line_sb := StyleBoxFlat.new()
+	line_sb.bg_color = Color(0.08, 0.11, 0.16, 1.0)
+	line_sb.border_color = Color(0.24, 0.30, 0.40, 1.0)
+	line_sb.set_border_width_all(1)
+	line_sb.set_corner_radius_all(4)
+	line_sb.content_margin_left = 8
+	line_sb.content_margin_right = 8
+	line_sb.content_margin_top = 4
+	line_sb.content_margin_bottom = 4
+	theme.set_stylebox("normal", "LineEdit", line_sb)
+
+	var sep_sb := StyleBoxLine.new()
+	sep_sb.color = Color(0.16, 0.22, 0.31, 1.0)
+	sep_sb.thickness = 1
+	theme.set_stylebox("separator", "HSeparator", sep_sb)
+	ui_root.theme = theme
+
+	var preview_panel := get_node_or_null("CanvasLayer/C/HB/Transparent/PreviewBar/Panel") as PanelContainer
+	if preview_panel:
+		var bar_sb := StyleBoxFlat.new()
+		bar_sb.bg_color = Color(0.05, 0.08, 0.13, 0.88)
+		bar_sb.border_color = Color(0.24, 0.32, 0.44, 0.9)
+		bar_sb.set_border_width_all(1)
+		bar_sb.set_corner_radius_all(8)
+		bar_sb.content_margin_left = 12
+		bar_sb.content_margin_right = 12
+		bar_sb.content_margin_top = 5
+		bar_sb.content_margin_bottom = 5
+		preview_panel.add_theme_stylebox_override("panel", bar_sb)
+
+	var skin_lbl := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V/Skin/Label") as Label
+	if skin_lbl:
+		_style_section_header(skin_lbl)
+		var skin_box := skin_lbl.get_parent()
+		if skin_box and not skin_box.has_node("Divider"):
+			var sep := HSeparator.new()
+			sep.name = "Divider"
+			skin_box.add_child(sep)
+			skin_box.move_child(sep, 0)
+
+	for btn_path in [
+		"CanvasLayer/C/HB/LeftControl/M/V/File/Randomize",
+		"CanvasLayer/C/HB/LeftControl/M/V/File/FileName",
+		"CanvasLayer/C/HB/LeftControl/M/V/File/Load",
+		"CanvasLayer/C/HB/LeftControl/M/V/File/Save",
+		"CanvasLayer/C/HB/LeftControl/M/V/CampfireRow/PresetPicker",
+		"CanvasLayer/C/HB/LeftControl/M/V/CampfireRow/ToCampfire",
+		"CanvasLayer/C/HB/LeftControl/M/V/CampfireRow/BatchAll",
+		"CanvasLayer/C/HB/LeftControl/M/V/Sex/Male",
+		"CanvasLayer/C/HB/LeftControl/M/V/Sex/Female",
+	]:
+		var ctrl := get_node_or_null(btn_path) as Control
+		if ctrl:
+			ctrl.custom_minimum_size.y = maxf(ctrl.custom_minimum_size.y, 32.0)
+
+
+func _style_section_header(lbl: Label):
+	lbl.add_theme_font_size_override("font_size", 19)
+	lbl.modulate = Color(0.88, 0.93, 1.0)
+
+
+func _ensure_part_label(section: Control, slot: String):
+	if not section or _part_labels.has(slot):
+		return
+	var header := section.get_node_or_null("Label") as Label
+	if header:
+		_style_section_header(header)
+	if section.name != "Glasses" and not section.has_node("Divider"):
+		var sep := HSeparator.new()
+		sep.name = "Divider"
+		section.add_child(sep)
+		section.move_child(sep, 0)
+	var part_lbl := Label.new()
+	part_lbl.name = "PartName"
+	part_lbl.text = "▸ (none)"
+	part_lbl.add_theme_font_size_override("font_size", 14)
+	part_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	part_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	section.add_child(part_lbl)
+	var header_idx: int = header.get_index() if header else -1
+	section.move_child(part_lbl, header_idx + 1)
+	_part_labels[slot] = part_lbl
+
+
+func _index_ui_controls(root: Node):
+	for child in root.get_children().duplicate():
+		var scr: Variant = child.get_script()
+		if scr is Script:
+			var sfile: String = (scr as Script).resource_path.get_file()
+			var slot: Variant = child.get("item_type")
+			if slot is String and slot != "":
+				match sfile:
+					"button_set_color.gd":
+						(child as Control).custom_minimum_size.y = maxf((child as Control).custom_minimum_size.y, 26.0)
+					"button_set_custom_color.gd":
+						(child as Control).custom_minimum_size = Vector2(maxf((child as Control).custom_minimum_size.x, 54.0), maxf((child as Control).custom_minimum_size.y, 26.0))
+						if not _color_pickers.has(slot):
+							_color_pickers[slot] = []
+						_color_pickers[slot].append(child)
+					"button_set_roughness.gd":
+						(child as Control).custom_minimum_size = Vector2(maxf((child as Control).custom_minimum_size.x, 54.0), maxf((child as Control).custom_minimum_size.y, 24.0))
+						if not _rough_sliders.has(slot):
+							_rough_sliders[slot] = []
+						_rough_sliders[slot].append(child)
+					"button_set_metalness.gd":
+						(child as Control).custom_minimum_size = Vector2(maxf((child as Control).custom_minimum_size.x, 54.0), maxf((child as Control).custom_minimum_size.y, 24.0))
+						if not _metal_sliders.has(slot):
+							_metal_sliders[slot] = []
+						_metal_sliders[slot].append(child)
+					"button_prev_next.gd", "button_remove_item.gd":
+						(child as Control).custom_minimum_size.y = maxf((child as Control).custom_minimum_size.y, 30.0)
+						if sfile == "button_prev_next.gd":
+							var type_row: Node = (child as Node).get_parent()
+							var section: Control = type_row.get_parent() as Control if type_row else null
+							if section:
+								_ensure_part_label(section, slot)
+		_index_ui_controls(child)
+
+
+func _populate_pose_options():
+	var opt := get_node_or_null("CanvasLayer/C/HB/Transparent/PreviewBar/Panel/HBox/PoseOption") as OptionButton
+	if not opt:
+		return
+	opt.clear()
+	for label in POSE_LABELS:
+		opt.add_item(label)
+	opt.select(0)
+
+
+func _refresh_presets(select_name: String = ""):
+	var picker := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V/CampfireRow/PresetPicker") as OptionButton
+	if not picker:
+		return
+	picker.fit_to_longest_item = false
+	picker.clip_text = true
+	picker.custom_minimum_size.x = 120.0
+	picker.clear()
+	picker.add_item("-- Presets --")
+	picker.set_item_disabled(0, true)
+	var presets: PackedStringArray = CampfireExporter.list_preset_names()
+	var select_idx: int = 0
+	for i in range(presets.size()):
+		var pname: String = presets[i]
+		picker.add_item(pname)
+		if select_name != "" and pname == select_name:
+			select_idx = i + 1
+	picker.select(select_idx)
+
+
+func _sync_gender_ui():
+	var is_female: bool = (_npc_edit.npc_type == "female")
+	var bodysuits_panel := get_node_or_null("CanvasLayer/C/HB/RightControl/M/S/V/Bodysuits") as Control
+	if bodysuits_panel:
+		bodysuits_panel.visible = false
+	var facial_panel := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V/FacialHair") as Control
+	if facial_panel:
+		facial_panel.visible = not is_female
+
+
+func _sync_ui_from_description(desc: Dictionary):
+	for slot in _part_labels.keys():
+		var part_lbl := _part_labels[slot] as Label
+		if not part_lbl:
+			continue
+		var has_part: bool = desc.has(slot) and desc[slot] is Dictionary and str(desc[slot].get("key", "")) != ""
+		if has_part:
+			var pkey: String = str(desc[slot].get("key", ""))
+			part_lbl.text = "▸ " + pkey
+			part_lbl.tooltip_text = pkey
+			part_lbl.modulate = Color(0.55, 0.87, 1.0)
+		else:
+			part_lbl.text = "▸ (none)"
+			part_lbl.tooltip_text = "No part equipped"
+			part_lbl.modulate = Color(0.52, 0.57, 0.65)
+	for slot in _color_pickers.keys():
+		var active: bool = desc.has(slot) and desc[slot] is Dictionary
+		var entry: Dictionary = desc[slot] if active else {}
+		for ctrl in _color_pickers[slot]:
+			var picker := ctrl as ColorPickerButton
+			if picker:
+				picker.modulate.a = 1.0 if active else 0.45
+				if active:
+					var raw_col: Variant = entry.get("albedo", Color.WHITE)
+					picker.color = Color(raw_col) if raw_col is String else raw_col
+	for slot in _rough_sliders.keys():
+		var active: bool = desc.has(slot) and desc[slot] is Dictionary
+		var rval: float = float(desc[slot].get("roughness", 0.5)) if active else 0.5
+		for ctrl in _rough_sliders[slot]:
+			var slider := ctrl as Range
+			if slider:
+				slider.modulate.a = 1.0 if active else 0.45
+				if active:
+					slider.set_value_no_signal(rval)
+	for slot in _metal_sliders.keys():
+		var active: bool = desc.has(slot) and desc[slot] is Dictionary
+		var mval: float = float(desc[slot].get("metalness", 0.0)) if active else 0.0
+		for ctrl in _metal_sliders[slot]:
+			var slider := ctrl as Range
+			if slider:
+				slider.modulate.a = 1.0 if active else 0.45
+				if active:
+					slider.set_value_no_signal(mval)
+
+
+func _set_file_status(msg: String, is_error: bool = false):
+	var lbl := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V/FileStatus") as Label
+	if lbl:
+		lbl.text = msg
+		lbl.modulate = Color(1.0, 0.45, 0.45) if is_error else Color(0.65, 0.95, 0.7)
+		lbl.visible = msg != ""
+
+
+func _apply_pose(pose_key: String):
+	if not _npc_edit.npc_id:
+		return
+	if pose_key == "rest":
+		_npc_edit.npc_id.set_rest_pose()
+	else:
+		_npc_edit.npc_id.set_animation(_npc_edit.npc_type, pose_key)
+
+
+func _apply_campfire_preview():
+	if _npc_edit.npc_id:
+		_npc_edit.npc_id.set_campfire_preview(_campfire_preview_enabled, CAMPFIRE_SHADER)
+	var key_light := _stage.get_node_or_null("CampfireKeyLight") as Light3D
+	if key_light:
+		key_light.visible = _campfire_preview_enabled
+	for light_name in ["OmniLight3D", "OmniLight2", "OmniLight3"]:
+		var omni := _stage.get_node_or_null(light_name) as Light3D
+		if omni:
+			omni.visible = not _campfire_preview_enabled
+
+
+func _apply_pixel_resolution():
+	if not _viewport_container or not _preview_viewport:
+		return
+	RenderingServer.directional_shadow_atlas_set_size(2048, true)
+	if _pixel_res_enabled:
+		var panel_h: float = _viewport_container.size.y
+		if panel_h <= 1.0:
+			panel_h = get_viewport().get_visible_rect().size.y
+		_viewport_container.stretch_shrink = maxi(2, roundi(panel_h / CAMPFIRE_VIRTUAL_HEIGHT))
+		_viewport_container.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_preview_viewport.msaa_3d = Viewport.MSAA_DISABLED
+		_preview_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+		_preview_viewport.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
+		RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
+	else:
+		_viewport_container.stretch_shrink = 1
+		_viewport_container.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		_preview_viewport.msaa_3d = Viewport.MSAA_4X
+		_preview_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+		_preview_viewport.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_LINEAR
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+		RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+
+
+func _on_npc_updated(desc: Dictionary, _gender: String):
+	_sync_gender_ui()
+	_sync_ui_from_description(desc)
+	_apply_campfire_preview()
+	_apply_pose(_active_pose)
+
+
+func _update_camera():
+	var cam := _stage.get_node_or_null("Camera3D") as Camera3D
+	if not cam:
+		return
+	var target := Vector3(0.0, _cam_target_y, 0.0)
+	var offset: Vector3 = Basis.from_euler(Vector3(_cam_pitch, _cam_yaw, 0.0)) * Vector3(0.0, 0.0, _cam_dist)
+	var pos := target + offset
+	pos.y = maxf(pos.y, 0.12)
+	cam.position = pos
+	cam.look_at(target, Vector3.UP)
+
+
+func _reset_camera():
+	_cam_yaw = DEFAULT_YAW
+	_cam_pitch = DEFAULT_PITCH
+	_cam_dist = DEFAULT_DIST
+	_cam_target_y = DEFAULT_TARGET_Y
+	_update_camera()
+
+
+func _on_viewport_gui_input(event: InputEvent):
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.double_click and mb.pressed:
+			_reset_camera()
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_cam_dist = clampf(_cam_dist - 0.12, 0.55, 3.2)
+			_update_camera()
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_cam_dist = clampf(_cam_dist + 0.12, 0.55, 3.2)
+			_update_camera()
+	elif event is InputEventMagnifyGesture:
+		var mg := event as InputEventMagnifyGesture
+		_cam_dist = clampf(_cam_dist / maxf(mg.factor, 0.5), 0.55, 3.2)
+		_update_camera()
+	elif event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		var is_pan: bool = (
+			(mm.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0
+			or (mm.button_mask & MOUSE_BUTTON_MASK_MIDDLE) != 0
+			or ((mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0 and mm.shift_pressed)
+		)
+		if is_pan:
+			_cam_target_y = clampf(_cam_target_y + mm.relative.y * 0.003, 0.20, 1.75)
+			_update_camera()
+		elif (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			_cam_yaw = wrapf(_cam_yaw - mm.relative.x * 0.009, -PI, PI)
+			_cam_pitch = clampf(_cam_pitch - mm.relative.y * 0.009, -1.10, 0.42)
+			_update_camera()
+
+
+func _load_preset_by_name(fname: String):
+	if fname == "":
+		_set_file_status("Enter filename before loading.", true)
+		return
+	var path := "res://character_maker/data/" + fname + ".npc"
+	if not FileAccess.file_exists(path):
+		_set_file_status("Not found: " + path, true)
+		return
+	NpcMaker.emit_signal("npc_load", fname)
+	_set_file_status("Loaded: " + path)
+
+
+func _on_male_pressed():
+	_on_new_npc_pressed(1)
+
+
+func _on_female_pressed():
+	_on_new_npc_pressed(2)
 
 
 func _on_new_npc_pressed(type_npc):
 	if type_npc == 1:
-		$Character/NPCEdit.create_npc("male")
+		_npc_edit.create_npc("male")
 	elif type_npc == 2:
-		$Character/NPCEdit.create_npc("female")
+		_npc_edit.create_npc("female")
+	_sync_gender_ui()
+
 
 func _on_Randomize_pressed():
-	$Character/NPCEdit.randomize_npc()
+	_npc_edit.randomize_npc(_active_season)
+
+
+func _on_season_selected(idx: int):
+	if idx < 0 or idx >= NpcMaker.SEASON_KEYS.size():
+		return
+	_active_season = NpcMaker.SEASON_KEYS[idx]
+	_npc_edit.randomize_npc(_active_season)
+	_set_file_status("Season filter: " + _active_season)
+
+
+func _on_gen_pool_pressed():
+	var saved: PackedStringArray = _npc_edit.generate_seasonal_presets(_active_season, 4)
+	if saved.is_empty():
+		_set_file_status("Gen Pool failed.", true)
+		return
+	_refresh_presets(saved[0])
+	_set_file_status("Generated %d %s presets (guest_%s_*)" % [saved.size(), _active_season, _active_season])
 
 
 func _on_Save_pressed():
-	if $CanvasLayer/C/HB/LeftControl/M/V/File/FileName.text != "":
-		NpcMaker.emit_signal("npc_save", $CanvasLayer/C/HB/LeftControl/M/V/File/FileName.text)
+	var fname: String = $CanvasLayer/C/HB/LeftControl/M/V/File/FileName.text.strip_edges()
+	if fname == "":
+		_set_file_status("Enter filename before saving.", true)
+		return
+	NpcMaker.emit_signal("npc_save", fname)
+	var path := "res://character_maker/data/" + fname + ".npc"
+	if FileAccess.file_exists(path):
+		_refresh_presets(fname)
+		_set_file_status("Saved: " + path)
+	else:
+		_set_file_status("Save failed: " + path, true)
+
 
 func _on_Load_pressed():
-	if $CanvasLayer/C/HB/LeftControl/M/V/File/FileName.text != "":
-		NpcMaker.emit_signal("npc_load", $CanvasLayer/C/HB/LeftControl/M/V/File/FileName.text)
+	var fname: String = $CanvasLayer/C/HB/LeftControl/M/V/File/FileName.text.strip_edges()
+	_load_preset_by_name(fname)
+
+
+func _on_preset_selected(idx: int):
+	var picker := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V/CampfireRow/PresetPicker") as OptionButton
+	if not picker or idx <= 0:
+		return
+	var pname: String = picker.get_item_text(idx)
+	$CanvasLayer/C/HB/LeftControl/M/V/File/FileName.text = pname
+	_load_preset_by_name(pname)
+
+
+func _on_pose_selected(idx: int):
+	if idx < 0 or idx >= POSE_KEYS.size():
+		return
+	_active_pose = POSE_KEYS[idx]
+	_apply_pose(_active_pose)
+
+
+func _on_campfire_shader_toggled(toggled_on: bool):
+	_campfire_preview_enabled = toggled_on
+	_apply_campfire_preview()
+
+
+func _on_pixel_res_toggled(toggled_on: bool):
+	_pixel_res_enabled = toggled_on
+	_apply_pixel_resolution()
+
+
+func _on_reset_view_pressed():
+	_reset_camera()
+
+
+func _on_to_campfire_pressed():
+	if _npc_edit.npc_description.is_empty():
+		_set_file_status("No active NPC to export.", true)
+		return
+	var raw_name: String = $CanvasLayer/C/HB/LeftControl/M/V/File/FileName.text.strip_edges()
+	var export_name: String = raw_name if raw_name != "" else (_npc_edit.npc_type + "_custom")
+	var items := [{"name": export_name, "desc": _npc_edit.npc_description}]
+	var res: Dictionary = CampfireExporter.export_batch(items, "", false, true, true, false, true)
+	if res.get("ok", false):
+		var entry: Dictionary = res["exported"][0]
+		_set_file_status("Campfire OK: " + export_name + " -> " + str(entry.get("glb", "")).get_file())
+	else:
+		_set_file_status("Campfire failed: " + str(res.get("error", "")), true)
+
+
+func _on_batch_all_pressed():
+	var presets: PackedStringArray = CampfireExporter.list_preset_names()
+	if presets.is_empty():
+		_set_file_status("No .npc presets found to export.", true)
+		return
+	var items := []
+	for pname in presets:
+		items.append({"name": pname, "npc": pname})
+	var res: Dictionary = CampfireExporter.export_batch(items, "", false, true, true, false, true)
+	if res.get("ok", false):
+		_set_file_status("Batch OK: %d NPCs -> Campfire" % res["exported"].size())
+	else:
+		_set_file_status("Batch failed: " + str(res.get("error", "")), true)
