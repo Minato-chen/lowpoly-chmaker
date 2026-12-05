@@ -2,8 +2,14 @@ extends Node3D
 
 const CAMPFIRE_SHADER := preload("res://character_maker/shaders/campfire_pixel_preview.gdshader")
 
-const POSE_KEYS: Array[String] = ["standing", "seated", "working", "sleeping", "rest"]
-const POSE_LABELS: Array[String] = ["Standing", "Seated", "Working", "Sleeping", "Rest"]
+const POSE_KEYS: Array[String] = ["standing", "seated", "working", "sleeping", "walking", "rest"]
+const POSE_LABELS: Array[String] = ["Standing", "Seated", "Working", "Sleeping", "Walk", "Rest"]
+
+const LIGHT_KEYS: Array[String] = ["studio", "daylight", "sunset", "night"]
+const LIGHT_LABELS: Array[String] = ["Studio", "Daylight", "Sunset", "Night"]
+
+const BG_KEYS: Array[String] = ["dark", "meadow", "snow", "night"]
+const BG_LABELS: Array[String] = ["BG: Dark", "BG: Meadow", "BG: Snow", "BG: Night"]
 
 const DEFAULT_YAW := 0.0
 const DEFAULT_PITCH := -0.117
@@ -30,6 +36,9 @@ var _cam_target_y: float = DEFAULT_TARGET_Y
 
 var _active_pose: String = "standing"
 var _active_season: String = "all"
+var _active_light: String = "studio"
+var _active_bg: String = "dark"
+var _slow_mo_enabled: bool = false
 var _campfire_preview_enabled: bool = false
 var _pixel_res_enabled: bool = false
 
@@ -41,10 +50,19 @@ var _part_labels: Dictionary = {}
 var _part_pickers: Dictionary = {}
 var _lock_buttons: Dictionary = {}
 var _season_picker: OptionButton = null
+var _light_picker: OptionButton = null
+var _bg_picker: OptionButton = null
+var _slow_mo_btn: Button = null
 var _undo_btn: Button = null
 var _redo_btn: Button = null
 var _role_filter_btn: CheckButton = null
 var _ui_scale_btn: Button = null
+var _pool_dialog: AcceptDialog = null
+var _pool_season_opt: OptionButton = null
+var _pool_count_spin: SpinBox = null
+var _pool_senior_spin: SpinBox = null
+var _pool_append_cb: CheckBox = null
+var _stage_env: Environment = null
 var _ui_scale_mode_idx: int = 0
 const UI_SCALE_MODES: Array = [
 	{"label": "UI: Auto", "scale": 0.0},
@@ -59,15 +77,18 @@ var _indexed_show_roles: bool = true
 
 func _ready():
 	_fit_initial_window_for_screen()
+	_init_stage_environment()
 	_build_extra_slot_sections()
 	_build_season_toolbar()
 	_build_preview_bar_extras()
+	_build_pool_dialog()
 	_apply_editor_theme()
 	_attach_skin_lock()
 	_index_ui_controls($CanvasLayer/C/HB)
 	_populate_pose_options()
 	_refresh_presets()
 	_apply_ui_scale()
+	_apply_lighting_and_bg()
 	_reset_camera()
 	var win := get_window()
 	if win and not win.size_changed.is_connected(_on_window_resized):
@@ -77,6 +98,16 @@ func _ready():
 	NpcMaker.connect("npc_updated", Callable(self, "_on_npc_updated"))
 	_npc_edit.create_npc("male")
 	_sync_gender_ui()
+	var batch_btn := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V/CampfireRow/BatchAll") as Button
+	if batch_btn:
+		batch_btn.tooltip_text = "Incremental export of changed .npc presets (+portraits & manifest). Hold Shift to force full rebuild."
+
+
+func _init_stage_environment():
+	var we := _preview_viewport.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if we and we.environment:
+		_stage_env = we.environment.duplicate() as Environment
+		we.environment = _stage_env
 
 
 func _fit_initial_window_for_screen():
@@ -316,6 +347,46 @@ func _build_preview_bar_extras():
 		btn.pressed.connect(_on_cam_preset_pressed.bind(cam_def[1].to_lower()))
 		row2.add_child(btn)
 
+	var sep_s := VSeparator.new()
+	sep_s.name = "SlowSep"
+	row2.add_child(sep_s)
+
+	var sm_btn := Button.new()
+	sm_btn.name = "SlowMoBtn"
+	sm_btn.toggle_mode = true
+	sm_btn.text = "0.5x"
+	sm_btn.tooltip_text = "Toggle 0.5x slow-motion animation playback to inspect clipping"
+	sm_btn.custom_minimum_size.y = 28.0
+	sm_btn.toggled.connect(_on_slow_mo_toggled)
+	row2.add_child(sm_btn)
+	_slow_mo_btn = sm_btn
+
+	var l_opt := OptionButton.new()
+	l_opt.name = "LightPicker"
+	l_opt.tooltip_text = "Stage lighting preset"
+	l_opt.fit_to_longest_item = false
+	l_opt.clip_text = true
+	l_opt.custom_minimum_size = Vector2(96.0, 28.0)
+	for ll in LIGHT_LABELS:
+		l_opt.add_item(ll)
+	l_opt.select(0)
+	l_opt.item_selected.connect(_on_light_selected)
+	row2.add_child(l_opt)
+	_light_picker = l_opt
+
+	var bg_opt := OptionButton.new()
+	bg_opt.name = "BgPicker"
+	bg_opt.tooltip_text = "Stage background preset"
+	bg_opt.fit_to_longest_item = false
+	bg_opt.clip_text = true
+	bg_opt.custom_minimum_size = Vector2(114.0, 28.0)
+	for bl in BG_LABELS:
+		bg_opt.add_item(bl)
+	bg_opt.select(0)
+	bg_opt.item_selected.connect(_on_bg_selected)
+	row2.add_child(bg_opt)
+	_bg_picker = bg_opt
+
 	var sep2 := VSeparator.new()
 	sep2.name = "UndoSep"
 	row2.add_child(sep2)
@@ -351,6 +422,77 @@ func _build_preview_bar_extras():
 		wrap.offset_bottom = 96.0
 		wrap.add_child(row2_panel)
 		transparent.add_child(wrap)
+
+
+func _build_pool_dialog():
+	var ui_root := get_node_or_null("CanvasLayer/C") as Control
+	if not ui_root or ui_root.has_node("PoolDialog"):
+		return
+	var dlg := AcceptDialog.new()
+	dlg.name = "PoolDialog"
+	dlg.title = "Seasonal Pool & Contact Sheet"
+	dlg.ok_button_text = "Generate Pool"
+	dlg.add_cancel_button("Close")
+	var sheet_btn := dlg.add_button("Contact Sheet", false, "contact_sheet")
+	sheet_btn.tooltip_text = "Render an overview grid PNG of presets matching the selected season"
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	vb.custom_minimum_size = Vector2(360.0, 0.0)
+	dlg.add_child(vb)
+
+	var r1 := HBoxContainer.new()
+	var l1 := Label.new()
+	l1.text = "Season:"
+	l1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var s_opt := OptionButton.new()
+	s_opt.custom_minimum_size = Vector2(160.0, 30.0)
+	for sl in NpcMaker.SEASON_LABELS:
+		s_opt.add_item(sl)
+	r1.add_child(l1)
+	r1.add_child(s_opt)
+	vb.add_child(r1)
+	_pool_season_opt = s_opt
+
+	var r2 := HBoxContainer.new()
+	var l2 := Label.new()
+	l2.text = "Count per gender (M + F):"
+	l2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var c_spin := SpinBox.new()
+	c_spin.min_value = 1
+	c_spin.max_value = 30
+	c_spin.value = 6
+	c_spin.custom_minimum_size = Vector2(100.0, 30.0)
+	r2.add_child(l2)
+	r2.add_child(c_spin)
+	vb.add_child(r2)
+	_pool_count_spin = c_spin
+
+	var r3 := HBoxContainer.new()
+	var l3 := Label.new()
+	l3.text = "Senior ratio (%):"
+	l3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sr_spin := SpinBox.new()
+	sr_spin.min_value = 0
+	sr_spin.max_value = 60
+	sr_spin.step = 5
+	sr_spin.value = 20
+	sr_spin.custom_minimum_size = Vector2(100.0, 30.0)
+	r3.add_child(l3)
+	r3.add_child(sr_spin)
+	vb.add_child(r3)
+	_pool_senior_spin = sr_spin
+
+	var app_cb := CheckBox.new()
+	app_cb.text = "Append new indices (keep existing guest_* presets)"
+	app_cb.button_pressed = true
+	vb.add_child(app_cb)
+	_pool_append_cb = app_cb
+
+	dlg.confirmed.connect(_on_pool_dialog_confirmed)
+	dlg.custom_action.connect(_on_pool_dialog_custom_action)
+	ui_root.add_child(dlg)
+	_pool_dialog = dlg
 
 
 func _apply_editor_theme():
@@ -747,18 +889,114 @@ func _apply_pose(pose_key: String):
 		_npc_edit.npc_id.set_rest_pose()
 	else:
 		_npc_edit.npc_id.set_animation(_npc_edit.npc_type, pose_key)
+		_npc_edit.npc_id.set_animation_speed(0.5 if _slow_mo_enabled else 1.0)
 
 
 func _apply_campfire_preview():
 	if _npc_edit.npc_id:
 		_npc_edit.npc_id.set_campfire_preview(_campfire_preview_enabled, CAMPFIRE_SHADER)
-	var key_light := _stage.get_node_or_null("CampfireKeyLight") as Light3D
-	if key_light:
-		key_light.visible = _campfire_preview_enabled
-	for light_name in ["OmniLight3D", "OmniLight2", "OmniLight3"]:
-		var omni := _stage.get_node_or_null(light_name) as Light3D
-		if omni:
-			omni.visible = not _campfire_preview_enabled
+	_apply_lighting_and_bg()
+
+
+func _apply_lighting_and_bg():
+	var key_light := _stage.get_node_or_null("CampfireKeyLight") as DirectionalLight3D
+	var o1 := _stage.get_node_or_null("OmniLight3D") as OmniLight3D
+	var o2 := _stage.get_node_or_null("OmniLight2") as OmniLight3D
+	var o3 := _stage.get_node_or_null("OmniLight3") as OmniLight3D
+
+	var eff_light: String = _active_light
+	if _campfire_preview_enabled and eff_light == "studio":
+		eff_light = "campfire"
+
+	match eff_light:
+		"daylight":
+			if key_light:
+				key_light.visible = true
+				key_light.light_color = Color(1.0, 0.98, 0.92)
+				key_light.light_energy = 1.55
+			for o in [o1, o2, o3]:
+				if o:
+					o.visible = true
+					o.light_color = Color(0.84, 0.92, 1.0)
+					o.light_energy = 0.45
+		"sunset":
+			if key_light:
+				key_light.visible = true
+				key_light.light_color = Color(1.0, 0.68, 0.42)
+				key_light.light_energy = 1.65
+			if o1:
+				o1.visible = true
+				o1.light_color = Color(1.0, 0.72, 0.48)
+				o1.light_energy = 0.65
+			for o in [o2, o3]:
+				if o:
+					o.visible = true
+					o.light_color = Color(0.58, 0.56, 0.85)
+					o.light_energy = 0.45
+		"night", "campfire":
+			if key_light:
+				key_light.visible = true
+				key_light.light_color = Color(1.0, 0.62, 0.30) if eff_light == "campfire" else Color(0.56, 0.68, 0.95)
+				key_light.light_energy = 1.35 if eff_light == "campfire" else 0.75
+			if o1:
+				o1.visible = (eff_light == "night")
+				o1.light_color = Color(1.0, 0.58, 0.28)
+				o1.light_energy = 1.35
+			for o in [o2, o3]:
+				if o:
+					o.visible = (eff_light == "night")
+					o.light_color = Color(0.32, 0.44, 0.72)
+					o.light_energy = 0.50
+		_: # studio
+			if key_light:
+				key_light.visible = false
+			for o in [o1, o2, o3]:
+				if o:
+					o.visible = true
+					o.light_color = Color(1.0, 1.0, 1.0)
+					o.light_energy = 1.0
+
+	if _stage_env:
+		var bg_col := Color(0.11, 0.16, 0.21)
+		var amb_col := Color(0.75, 0.80, 0.88)
+		var amb_en := 0.35
+		match _active_bg:
+			"meadow":
+				bg_col = Color(0.35, 0.48, 0.38)
+				amb_col = Color(0.82, 0.92, 0.84)
+				amb_en = 0.48
+			"snow":
+				bg_col = Color(0.78, 0.83, 0.88)
+				amb_col = Color(0.90, 0.94, 1.0)
+				amb_en = 0.58
+			"night":
+				bg_col = Color(0.04, 0.07, 0.13)
+				amb_col = Color(0.38, 0.46, 0.68)
+				amb_en = 0.25
+		_stage_env.background_mode = Environment.BG_COLOR
+		_stage_env.background_color = bg_col
+		_stage_env.ambient_light_color = amb_col
+		_stage_env.ambient_light_energy = amb_en
+
+
+func _on_slow_mo_toggled(toggled_on: bool):
+	_slow_mo_enabled = toggled_on
+	if _npc_edit.npc_id:
+		_npc_edit.npc_id.set_animation_speed(0.5 if _slow_mo_enabled else 1.0)
+
+
+func _on_light_selected(idx: int):
+	if idx < 0 or idx >= LIGHT_KEYS.size():
+		return
+	_active_light = LIGHT_KEYS[idx]
+	_apply_lighting_and_bg()
+
+
+func _on_bg_selected(idx: int):
+	if idx < 0 or idx >= BG_KEYS.size():
+		return
+	_active_bg = BG_KEYS[idx]
+	_apply_lighting_and_bg()
 
 
 func _apply_pixel_resolution():
@@ -955,13 +1193,192 @@ func _on_season_selected(idx: int):
 	_set_file_status("Season filter: " + _active_season)
 
 
+func _collect_stage_visuals(node: Node, out: Array[Node3D]) -> void:
+	for child in node.get_children():
+		if child is GeometryInstance3D:
+			out.append(child as Node3D)
+		_collect_stage_visuals(child, out)
+
+
+func capture_portrait_png(out_path: String, size_px: int = 128, transparent_bg: bool = true) -> bool:
+	if not _preview_viewport or not _npc_edit.npc_id:
+		return false
+	var saved_yaw := _cam_yaw
+	var saved_pitch := _cam_pitch
+	var saved_dist := _cam_dist
+	var saved_ty := _cam_target_y
+	var saved_trans := _preview_viewport.transparent_bg
+	var stage_vis: Array[Node3D] = []
+	_collect_stage_visuals(_stage, stage_vis)
+	var saved_vis: Array[bool] = []
+	for sv in stage_vis:
+		saved_vis.append(sv.visible)
+
+	var is_m: bool = (_npc_edit.npc_type != "female")
+	_cam_yaw = 0.12
+	_cam_pitch = -0.04
+	_cam_dist = 0.66
+	_cam_target_y = 1.54 if is_m else 1.43
+	_update_camera()
+	if transparent_bg:
+		for sv in stage_vis:
+			sv.visible = false
+	_preview_viewport.transparent_bg = transparent_bg
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var img: Image = _preview_viewport.get_texture().get_image()
+	_preview_viewport.transparent_bg = saved_trans
+	for i in range(stage_vis.size()):
+		stage_vis[i].visible = saved_vis[i]
+	_cam_yaw = saved_yaw
+	_cam_pitch = saved_pitch
+	_cam_dist = saved_dist
+	_cam_target_y = saved_ty
+	_update_camera()
+
+	if img == null or img.is_empty():
+		return false
+	var w := img.get_width()
+	var h := img.get_height()
+	var side := mini(w, h)
+	var cx := (w - side) / 2
+	var cy := (h - side) / 2
+	var sq := img.get_region(Rect2i(cx, cy, side, side))
+	sq.convert(Image.FORMAT_RGBA8)
+	var interp := Image.INTERPOLATE_NEAREST if _pixel_res_enabled else Image.INTERPOLATE_BILINEAR
+	sq.resize(size_px, size_px, interp)
+	DirAccess.make_dir_recursive_absolute(out_path.get_base_dir())
+	return sq.save_png(out_path) == OK
+
+
+func render_contact_sheet(preset_names: PackedStringArray, out_path: String, cols: int = 4) -> String:
+	if preset_names.is_empty():
+		return ""
+	var saved_gender: String = _npc_edit.npc_type
+	var saved_desc: Dictionary = _npc_edit.npc_description.duplicate(true)
+	var saved_yaw := _cam_yaw
+	var saved_pitch := _cam_pitch
+	var saved_dist := _cam_dist
+	var saved_ty := _cam_target_y
+	var saved_pose := _active_pose
+
+	var tw := 240
+	var th := 320
+	var imgs: Array[Image] = []
+	for pname in preset_names:
+		var spec := CampfireExporter.load_npc_spec(pname)
+		if spec.is_empty():
+			continue
+		var g := str(spec["base"].get("key", "male"))
+		if _npc_edit.npc_type != g:
+			_npc_edit.clear_npc()
+			_npc_edit.npc_type = g
+			_npc_edit._create_npc()
+		_npc_edit._suppress_undo = true
+		_npc_edit.apply_npc_description(spec)
+		_npc_edit._suppress_undo = false
+		_npc_edit.npc_id.set_animation(g, "standing")
+		_cam_yaw = 0.18
+		_cam_pitch = -0.07
+		_cam_dist = 1.78
+		_cam_target_y = 0.96 if g == "male" else 0.90
+		_update_camera()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var img: Image = _preview_viewport.get_texture().get_image()
+		if img and not img.is_empty():
+			var w := img.get_width()
+			var h := img.get_height()
+			var cw := mini(w, int(h * 0.75))
+			var crop := img.get_region(Rect2i((w - cw) / 2, 0, cw, h))
+			crop.convert(Image.FORMAT_RGBA8)
+			crop.resize(tw, th, Image.INTERPOLATE_BILINEAR)
+			imgs.append(crop)
+
+	# Restore active character & camera
+	if not saved_desc.is_empty():
+		if _npc_edit.npc_type != saved_gender:
+			_npc_edit.clear_npc()
+			_npc_edit.npc_type = saved_gender
+			_npc_edit._create_npc()
+		_npc_edit._suppress_undo = true
+		_npc_edit.apply_npc_description(saved_desc)
+		_npc_edit._suppress_undo = false
+	_active_pose = saved_pose
+	_apply_pose(_active_pose)
+	_cam_yaw = saved_yaw
+	_cam_pitch = saved_pitch
+	_cam_dist = saved_dist
+	_cam_target_y = saved_ty
+	_update_camera()
+
+	if imgs.is_empty():
+		return ""
+	var use_cols := mini(cols, imgs.size())
+	var rows := int(ceil(float(imgs.size()) / float(use_cols)))
+	var sheet := Image.create(use_cols * tw, rows * th, false, Image.FORMAT_RGBA8)
+	sheet.fill(Color(0.11, 0.14, 0.18, 1.0))
+	for i in range(imgs.size()):
+		sheet.blit_rect(imgs[i], Rect2i(0, 0, tw, th), Vector2i((i % use_cols) * tw, (i / use_cols) * th))
+	DirAccess.make_dir_recursive_absolute(out_path.get_base_dir())
+	if sheet.save_png(out_path) == OK:
+		return out_path
+	return ""
+
+
 func _on_gen_pool_pressed():
+	if _pool_dialog:
+		var s_idx := NpcMaker.SEASON_KEYS.find(_active_season)
+		if _pool_season_opt and s_idx >= 0:
+			_pool_season_opt.select(s_idx)
+		_pool_dialog.popup_centered()
+		return
 	var saved: PackedStringArray = _npc_edit.generate_seasonal_presets(_active_season, 4)
 	if saved.is_empty():
 		_set_file_status("Gen Pool failed.", true)
 		return
 	_refresh_presets(saved[0])
 	_set_file_status("Generated %d %s presets (guest_%s_*)" % [saved.size(), _active_season, _active_season])
+
+
+func _on_pool_dialog_confirmed():
+	var sk := _active_season
+	if _pool_season_opt and _pool_season_opt.selected >= 0 and _pool_season_opt.selected < NpcMaker.SEASON_KEYS.size():
+		sk = NpcMaker.SEASON_KEYS[_pool_season_opt.selected]
+	var cnt := int(_pool_count_spin.value) if _pool_count_spin else 6
+	var sr := float(_pool_senior_spin.value) / 100.0 if _pool_senior_spin else 0.20
+	var app := bool(_pool_append_cb.button_pressed) if _pool_append_cb else true
+	var saved: PackedStringArray = _npc_edit.generate_seasonal_presets(sk, cnt, sr, app)
+	if saved.is_empty():
+		_set_file_status("Gen Pool failed.", true)
+		return
+	_refresh_presets(saved[0])
+	_set_file_status("Generated %d %s presets (%s, %d%% senior)" % [saved.size(), sk, "appended" if app else "overwritten", roundi(sr * 100.0)])
+
+
+func _on_pool_dialog_custom_action(action: StringName):
+	if action != &"contact_sheet":
+		return
+	if _pool_dialog:
+		_pool_dialog.hide()
+	var sk := _active_season
+	if _pool_season_opt and _pool_season_opt.selected >= 0 and _pool_season_opt.selected < NpcMaker.SEASON_KEYS.size():
+		sk = NpcMaker.SEASON_KEYS[_pool_season_opt.selected]
+	var all_presets := CampfireExporter.list_preset_names()
+	var chosen := PackedStringArray()
+	for pn in all_presets:
+		if sk == "all" or pn.find("_" + sk + "_") != -1 or pn.begins_with("guest_" + sk):
+			chosen.append(pn)
+	if chosen.is_empty():
+		chosen = all_presets
+	var out_abs := ProjectSettings.globalize_path("res://character_maker/exports/contact_sheet_%s.png" % sk)
+	_set_file_status("Rendering contact sheet (%d presets)..." % chosen.size())
+	var saved_path := await render_contact_sheet(chosen, out_abs, 4)
+	if saved_path != "":
+		_set_file_status("Sheet OK (%d): exports/%s" % [chosen.size(), saved_path.get_file()])
+	else:
+		_set_file_status("Contact sheet failed.", true)
 
 
 func _on_Save_pressed():
@@ -1019,13 +1436,26 @@ func _on_to_campfire_pressed():
 		return
 	var raw_name: String = $CanvasLayer/C/HB/LeftControl/M/V/File/FileName.text.strip_edges()
 	var export_name: String = raw_name if raw_name != "" else (_npc_edit.npc_type + "_custom")
-	var items := [{"name": export_name, "desc": _npc_edit.npc_description}]
-	var res: Dictionary = CampfireExporter.export_batch(items, "", false, true, true, false, true)
+	var items := [{"name": export_name, "desc": _npc_edit.npc_description, "meta": {"season": _active_season}}]
+	var res: Dictionary = CampfireExporter.export_batch(items, "", false, true, true, false, true, false)
 	if res.get("ok", false):
 		var entry: Dictionary = res["exported"][0]
-		_set_file_status("Campfire OK: " + export_name + " -> " + str(entry.get("glb", "")).get_file())
+		var glb_abs := str(entry.get("glb", ""))
+		var portrait_abs := glb_abs.get_base_dir().path_join(export_name + "_portrait.png")
+		var local_portrait := ProjectSettings.globalize_path("res://character_maker/exports/portraits/" + export_name + "_portrait.png")
+		_set_file_status("Campfire OK: " + export_name + " -> " + glb_abs.get_file())
+		if DisplayServer.get_name() != "headless":
+			call_deferred("_deferred_capture_single_portrait", portrait_abs, local_portrait, str(res.get("campfire_root", "")), entry)
 	else:
 		_set_file_status("Campfire failed: " + str(res.get("error", "")), true)
+
+
+func _deferred_capture_single_portrait(portrait_abs: String, local_portrait: String, campfire_root: String, entry: Dictionary):
+	var ok := await capture_portrait_png(portrait_abs, 128, true)
+	if ok:
+		DirAccess.make_dir_recursive_absolute(local_portrait.get_base_dir())
+		DirAccess.copy_absolute(portrait_abs, local_portrait)
+		CampfireExporter.update_export_manifest(campfire_root, [entry])
 
 
 func _on_batch_all_pressed():
@@ -1033,11 +1463,48 @@ func _on_batch_all_pressed():
 	if presets.is_empty():
 		_set_file_status("No .npc presets found to export.", true)
 		return
+	var force_rebuild: bool = Input.is_key_pressed(KEY_SHIFT)
 	var items := []
 	for pname in presets:
 		items.append({"name": pname, "npc": pname})
-	var res: Dictionary = CampfireExporter.export_batch(items, "", false, true, true, false, true)
+	var res: Dictionary = CampfireExporter.export_batch(items, "", false, true, true, false, true, not force_rebuild)
 	if res.get("ok", false):
-		_set_file_status("Batch OK: %d NPCs -> Campfire" % res["exported"].size())
+		var exp_arr: Array = res.get("exported", [])
+		var skip_arr: Array = res.get("skipped", [])
+		if not exp_arr.is_empty() and DisplayServer.get_name() != "headless":
+			await _capture_portraits_for_batch(exp_arr, str(res.get("campfire_root", "")))
+		_set_file_status("Batch OK: %d exported, %d cached (manifest updated)" % [exp_arr.size(), skip_arr.size()])
 	else:
 		_set_file_status("Batch failed: " + str(res.get("error", "")), true)
+
+
+func _capture_portraits_for_batch(exp_arr: Array, campfire_root: String):
+	var saved_gender: String = _npc_edit.npc_type
+	var saved_desc: Dictionary = _npc_edit.npc_description.duplicate(true)
+	for entry in exp_arr:
+		var cname := str(entry.get("name", ""))
+		var glb_abs := str(entry.get("glb", ""))
+		if cname == "" or glb_abs == "":
+			continue
+		var spec := CampfireExporter.load_npc_spec(cname)
+		if spec.is_empty():
+			continue
+		var g := str(spec["base"].get("key", "male"))
+		if _npc_edit.npc_type != g:
+			_npc_edit.clear_npc()
+			_npc_edit.npc_type = g
+			_npc_edit._create_npc()
+		_npc_edit._suppress_undo = true
+		_npc_edit.apply_npc_description(spec)
+		_npc_edit._suppress_undo = false
+		var p_abs := glb_abs.get_base_dir().path_join(cname + "_portrait.png")
+		await capture_portrait_png(p_abs, 128, true)
+	if not saved_desc.is_empty():
+		if _npc_edit.npc_type != saved_gender:
+			_npc_edit.clear_npc()
+			_npc_edit.npc_type = saved_gender
+			_npc_edit._create_npc()
+		_npc_edit._suppress_undo = true
+		_npc_edit.apply_npc_description(saved_desc)
+		_npc_edit._suppress_undo = false
+	CampfireExporter.update_export_manifest(campfire_root, exp_arr)

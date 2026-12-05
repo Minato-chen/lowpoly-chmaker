@@ -89,6 +89,14 @@ static func encode_npc_json_text(npc_desc: Dictionary, meta: Dictionary = {}) ->
 	return JSON.stringify(payload, "  ", true)
 
 
+static func _bytes_look_like_json(raw_bytes: PackedByteArray) -> bool:
+	for b in raw_bytes:
+		if b == 32 or b == 9 or b == 10 or b == 13:
+			continue
+		return b == 123  # '{'
+	return false
+
+
 static func load_npc_spec(npc_name_or_path: String) -> Dictionary:
 	var path := npc_name_or_path
 	if not path.ends_with(".npc") and not path.contains("/"):
@@ -102,9 +110,8 @@ static func load_npc_spec(npc_name_or_path: String) -> Dictionary:
 	ff.close()
 	if raw_bytes.is_empty():
 		return {}
-	var as_text := raw_bytes.get_string_from_utf8().strip_edges()
-	if as_text.begins_with("{"):
-		var parsed = JSON.parse_string(as_text)
+	if _bytes_look_like_json(raw_bytes):
+		var parsed = JSON.parse_string(raw_bytes.get_string_from_utf8())
 		if typeof(parsed) == TYPE_DICTIONARY:
 			return decode_npc_payload(parsed)
 		return {}
@@ -297,6 +304,138 @@ static func reimport_campfire_project(campfire_root: String) -> Dictionary:
 	return {"ok": code == 0, "code": code, "output": out}
 
 
+static func load_npc_meta(npc_name_or_path: String) -> Dictionary:
+	var path := npc_name_or_path
+	if not path.ends_with(".npc") and not path.contains("/"):
+		path = "res://character_maker/data/" + npc_name_or_path + ".npc"
+	if not FileAccess.file_exists(path):
+		return {}
+	var ff := FileAccess.open(path, FileAccess.READ)
+	if not ff:
+		return {}
+	var raw_bytes := ff.get_buffer(ff.get_length())
+	ff.close()
+	if _bytes_look_like_json(raw_bytes):
+		var parsed = JSON.parse_string(raw_bytes.get_string_from_utf8())
+		if typeof(parsed) == TYPE_DICTIONARY and parsed.has("meta") and parsed["meta"] is Dictionary:
+			return parsed["meta"]
+	return {}
+
+
+static func _blend_mtime(gender: String) -> int:
+	var bpath := ProjectSettings.globalize_path("res://character_maker/blender/chmaker_%s.blend" % gender)
+	return int(FileAccess.get_modified_time(bpath)) if FileAccess.file_exists(bpath) else 0
+
+
+static func compute_spec_hash(serialized_spec: Dictionary, keep_inner_body: bool) -> String:
+	var canonical := JSON.stringify({"spec": serialized_spec, "keep_inner_body": keep_inner_body}, "", true)
+	return canonical.sha256_text()
+
+
+static func _load_json_dict(abs_path: String) -> Dictionary:
+	if not FileAccess.file_exists(abs_path):
+		return {}
+	var txt := FileAccess.get_file_as_string(abs_path)
+	var parsed = JSON.parse_string(txt)
+	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
+
+
+static func _save_json_dict(abs_path: String, data: Dictionary) -> bool:
+	var dir_path := abs_path.get_base_dir()
+	DirAccess.make_dir_recursive_absolute(dir_path)
+	var f := FileAccess.open(abs_path, FileAccess.WRITE)
+	if not f:
+		return false
+	f.store_string(JSON.stringify(data, "  ", true))
+	f.close()
+	return true
+
+
+static func derive_npc_tags(npc_name: String, spec: Dictionary, meta: Dictionary = {}) -> Dictionary:
+	var gender := str(spec.get("base", {}).get("key", ""))
+	var season := str(meta.get("season", ""))
+	if season == "":
+		for sn in ["spring", "summer", "autumn", "winter"]:
+			if npc_name.find("_" + sn + "_") != -1 or npc_name.begins_with("guest_" + sn):
+				season = sn
+				break
+	var is_role := npc_name.begins_with("role_")
+	var role_id := ""
+	if is_role:
+		var toks := npc_name.split("_")
+		if toks.size() >= 2:
+			role_id = toks[1]
+
+	var parts_map := {}
+	for slot in ["hair", "shirt", "pants", "jacket", "shoes", "helmet", "back", "neck", "glasses", "belt"]:
+		if spec.has(slot) and spec[slot] is Dictionary and spec[slot].has("key"):
+			parts_map[slot] = str(spec[slot]["key"])
+
+	var hair_k := str(parts_map.get("hair", ""))
+	var jacket_k := str(parts_map.get("jacket", ""))
+	var shoes_k := str(parts_map.get("shoes", ""))
+	var back_k := str(parts_map.get("back", ""))
+	var neck_k := str(parts_map.get("neck", ""))
+
+	var is_senior := str(meta.get("age_group", "")) == "senior"
+	if not is_senior:
+		for suf in NPC_MAKER_SCRIPT.SENIOR_HAIR_SUFFIXES:
+			if hair_k.ends_with(suf):
+				is_senior = true
+				break
+
+	return {
+		"gender": gender,
+		"season": season if season != "" else "all",
+		"is_role": is_role,
+		"role_id": role_id,
+		"is_senior": is_senior,
+		"has_rain_gear": jacket_k.contains("poncho") or jacket_k.contains("anorak") or shoes_k.contains("rain_boots"),
+		"has_winter_coat": jacket_k.contains("parka") or jacket_k.contains("puffer") or jacket_k.contains("overcoat"),
+		"has_backpack": back_k != "",
+		"has_guitar": back_k.contains("guitar"),
+		"has_camera": neck_k.contains("camera"),
+		"has_scarf": neck_k.contains("scarf"),
+		"parts": parts_map,
+	}
+
+
+static func update_export_manifest(campfire_root: String, entries: Array) -> String:
+	var npcs_dir := campfire_root.path_join("assets/models/npcs")
+	var manifest_path := npcs_dir.path_join("export_manifest.json")
+	var existing: Dictionary = _load_json_dict(manifest_path)
+	var roster: Dictionary = existing.get("characters", {}) if existing.get("characters") is Dictionary else {}
+	var norm_root := campfire_root.rstrip("/") + "/"
+	for e in entries:
+		var cname := str(e.get("name", ""))
+		if cname == "":
+			continue
+		var glb_abs := str(e.get("glb", ""))
+		var glb_rel := ("res://" + glb_abs.trim_prefix(norm_root)) if glb_abs.begins_with(norm_root) else glb_abs
+		var stem := glb_abs.get_file().trim_suffix(".glb")
+		var dir_abs := glb_abs.get_base_dir()
+		var scene_abs := dir_abs.path_join(stem + "_playable.tscn")
+		var scene_rel := ("res://" + scene_abs.trim_prefix(norm_root)) if (FileAccess.file_exists(scene_abs) and scene_abs.begins_with(norm_root)) else ""
+		var portrait_abs := dir_abs.path_join(stem + "_portrait.png")
+		var portrait_rel := ("res://" + portrait_abs.trim_prefix(norm_root)) if (FileAccess.file_exists(portrait_abs) and portrait_abs.begins_with(norm_root)) else ""
+		var rec: Dictionary = {
+			"name": cname,
+			"gender": str(e.get("gender", "")),
+			"glb": glb_rel,
+			"scene": scene_rel,
+			"portrait": portrait_rel,
+			"tags": e.get("tags", {}),
+		}
+		roster[cname] = rec
+	var out_doc := {
+		"schema_version": 1,
+		"count": roster.size(),
+		"characters": roster,
+	}
+	_save_json_dict(manifest_path, out_doc)
+	return manifest_path
+
+
 static func export_batch(
 	items: Array,
 	campfire_root: String = "",
@@ -304,54 +443,99 @@ static func export_batch(
 	write_import_and_scene: bool = true,
 	write_scene: bool = true,
 	force_scene: bool = false,
-	run_reimport: bool = false
+	run_reimport: bool = false,
+	incremental: bool = false
 ) -> Dictionary:
 	var resolved_root := resolve_campfire_root(campfire_root)
 	if items.is_empty():
-		return {"ok": false, "error": "No export items supplied.", "exported": [], "output": []}
+		return {"ok": false, "error": "No export items supplied.", "exported": [], "skipped": [], "output": []}
+
+	var cache_path := resolved_root.path_join("assets/models/npcs/.chmaker_export_cache.json")
+	var cache: Dictionary = _load_json_dict(cache_path) if incremental else {}
+	var cache_entries: Dictionary = cache.get("entries", {}) if cache.get("entries") is Dictionary else {}
+	if not incremental:
+		cache_entries = _load_json_dict(cache_path).get("entries", {})
 
 	var jobs := []
 	var job_meta := []
+	var skipped := []
+	var manifest_entries := []
 	for item in items:
 		var npc_name: String = str(item.get("name", "character")).strip_edges()
 		var desc: Dictionary = item.get("desc", {})
+		var npc_meta: Dictionary = item.get("meta", {})
 		if desc.is_empty():
-			desc = load_npc_spec(str(item.get("npc", npc_name)))
+			var npc_ref := str(item.get("npc", npc_name))
+			desc = load_npc_spec(npc_ref)
+			if npc_meta.is_empty():
+				npc_meta = load_npc_meta(npc_ref)
 		if desc.is_empty() or not desc.has("base"):
-			return {"ok": false, "error": "Invalid or missing NPC spec: " + npc_name, "exported": [], "output": []}
+			return {"ok": false, "error": "Invalid or missing NPC spec: " + npc_name, "exported": [], "skipped": [], "output": []}
 
 		var gender: String = str(desc["base"].get("key", ""))
 		var out_glb: String = str(item.get("out", ""))
 		if out_glb == "":
 			out_glb = resolved_root.path_join("assets/models/npcs").path_join(npc_name).path_join(npc_name + ".glb")
 		var keep_flag: bool = bool(item.get("keep_inner_body", keep_inner_body))
+		var ser_spec: Dictionary = serialize_spec(desc)
+		var spec_hash: String = compute_spec_hash(ser_spec, keep_flag)
+		var b_mtime: int = _blend_mtime(gender)
+		var tags: Dictionary = derive_npc_tags(npc_name, ser_spec, npc_meta)
+
+		var cached: Variant = cache_entries.get(npc_name, null)
+		var is_up_to_date: bool = (
+			incremental
+			and typeof(cached) == TYPE_DICTIONARY
+			and str(cached.get("spec_hash", "")) == spec_hash
+			and int(cached.get("blend_mtime", -1)) == b_mtime
+			and str(cached.get("out", "")) == out_glb
+			and FileAccess.file_exists(out_glb)
+		)
+		if is_up_to_date:
+			var skip_rec := {
+				"name": npc_name,
+				"gender": gender,
+				"glb": out_glb,
+				"tags": tags,
+			}
+			skipped.append(skip_rec)
+			manifest_entries.append(skip_rec)
+			continue
 
 		jobs.append({
-			"spec": serialize_spec(desc),
+			"spec": ser_spec,
 			"out": out_glb,
 			"keep_inner_body": keep_flag,
 		})
-		job_meta.append({"name": npc_name, "gender": gender, "out": out_glb})
+		job_meta.append({
+			"name": npc_name,
+			"gender": gender,
+			"out": out_glb,
+			"spec_hash": spec_hash,
+			"blend_mtime": b_mtime,
+			"tags": tags,
+		})
 
-	var manifest_path := ProjectSettings.globalize_path("res://character_maker/blender/_export_batch_tmp.json")
-	var mf := FileAccess.open(manifest_path, FileAccess.WRITE)
-	if not mf:
-		return {"ok": false, "error": "Failed to write temporary batch manifest.", "exported": [], "output": []}
-	mf.store_string(JSON.stringify(jobs, "\t"))
-	mf.close()
-
-	var pipe_path := ProjectSettings.globalize_path("res://character_maker/blender/chmaker_pipeline.py")
 	var blender_out := []
-	var exit_code := OS.execute(
-		BLENDER_BIN,
-		["-b", "--python", pipe_path, "--", "export-campfire-batch", "--manifest", manifest_path],
-		blender_out,
-		true
-	)
-	DirAccess.remove_absolute(manifest_path)
+	if not jobs.is_empty():
+		var manifest_path := ProjectSettings.globalize_path("res://character_maker/blender/_export_batch_tmp.json")
+		var mf := FileAccess.open(manifest_path, FileAccess.WRITE)
+		if not mf:
+			return {"ok": false, "error": "Failed to write temporary batch manifest.", "exported": [], "skipped": skipped, "output": []}
+		mf.store_string(JSON.stringify(jobs, "\t"))
+		mf.close()
 
-	if exit_code != 0:
-		return {"ok": false, "error": "Blender export failed (code %d)" % exit_code, "exported": [], "output": blender_out}
+		var pipe_path := ProjectSettings.globalize_path("res://character_maker/blender/chmaker_pipeline.py")
+		var exit_code := OS.execute(
+			BLENDER_BIN,
+			["-b", "--python", pipe_path, "--", "export-campfire-batch", "--manifest", manifest_path],
+			blender_out,
+			true
+		)
+		DirAccess.remove_absolute(manifest_path)
+
+		if exit_code != 0:
+			return {"ok": false, "error": "Blender export failed (code %d)" % exit_code, "exported": [], "skipped": skipped, "output": blender_out}
 
 	var exported := []
 	for m in job_meta:
@@ -365,16 +549,28 @@ static func export_batch(
 				write_scene,
 				force_scene
 			)
-		exported.append({
+		var exp_rec := {
 			"name": m["name"],
 			"gender": m["gender"],
 			"glb": m["out"],
 			"import_written": meta_res["import_written"],
 			"scene_path": meta_res["scene_path"],
-		})
+			"tags": m["tags"],
+		}
+		exported.append(exp_rec)
+		manifest_entries.append(exp_rec)
+		cache_entries[m["name"]] = {
+			"spec_hash": m["spec_hash"],
+			"blend_mtime": m["blend_mtime"],
+			"out": m["out"],
+		}
+
+	if FileAccess.file_exists(resolved_root.path_join("project.godot")):
+		_save_json_dict(cache_path, {"schema_version": 1, "entries": cache_entries})
+	var manifest_file := update_export_manifest(resolved_root, manifest_entries)
 
 	var reimport_res := {"ok": true, "code": 0, "output": []}
-	if run_reimport:
+	if run_reimport and not exported.is_empty():
 		reimport_res = reimport_campfire_project(resolved_root)
 
 	return {
@@ -382,5 +578,7 @@ static func export_batch(
 		"error": "" if reimport_res["ok"] else "Campfire --import failed (code %d)" % reimport_res["code"],
 		"campfire_root": resolved_root,
 		"exported": exported,
+		"skipped": skipped,
+		"manifest": manifest_file,
 		"output": blender_out + reimport_res["output"],
 	}

@@ -211,7 +211,7 @@ func randomize_colors_only(season: String = "all"):
 	apply_npc_description(desc)
 
 
-func build_random_npc_description(gender: String, season: String = "all") -> Dictionary:
+func build_random_npc_description(gender: String, season: String = "all", force_senior: bool = false) -> Dictionary:
 	var desc := {}
 	var sk := season.to_lower()
 	var has_season_rule: bool = NpcMaker.SEASON_RULES.has(sk)
@@ -228,9 +228,19 @@ func build_random_npc_description(gender: String, season: String = "all") -> Dic
 	desc["mouth"] = {"key": t3, "albedo": NpcMaker.get_mouth_color(), "roughness": 0.65 + (0.15 * randf()), "metalness": 0.0}
 
 	# Choose hair first so mature/senior hairs naturally coordinate with silver/gray brow & beard color
-	var has_hair: bool = (randf() > 0.2) if gender == "male" else (randf() > 0.08)
-	var t5: String = NpcMaker.pick_random_part(gender, "hair") if has_hair else ""
-	var c4: String = NpcMaker.get_hair_color_for_hair(t5) if t5 != "" else NpcMaker.get_hair_color()
+	var has_hair: bool = true if force_senior else ((randf() > 0.2) if gender == "male" else (randf() > 0.08))
+	var t5: String = ""
+	if has_hair:
+		if force_senior:
+			var s_hairs: Array = NpcMaker.get_senior_hair_parts(gender)
+			t5 = str(s_hairs[randi() % s_hairs.size()]) if not s_hairs.is_empty() else NpcMaker.pick_random_part(gender, "hair")
+		else:
+			t5 = NpcMaker.pick_random_part(gender, "hair")
+	var c4: String = ""
+	if force_senior and randf() < 0.90:
+		c4 = str(NpcMaker.SENIOR_HAIR_COLORS[randi() % NpcMaker.SENIOR_HAIR_COLORS.size()])
+	else:
+		c4 = NpcMaker.get_hair_color_for_hair(t5) if t5 != "" else NpcMaker.get_hair_color()
 	var r4: float = 0.72 + (0.15 * randf())
 
 	var t4: String = NpcMaker.pick_random_part(gender, "browns")
@@ -239,11 +249,13 @@ func build_random_npc_description(gender: String, season: String = "all") -> Dic
 		desc["hair"] = {"key": t5, "albedo": c4, "roughness": r4, "metalness": 0.0}
 
 	if gender == "male" and NpcMaker.BODY_PARTS[gender].has("facial"):
-		if randf() > 0.4:
+		if randf() > (0.28 if force_senior else 0.4):
 			var tf: String = NpcMaker.pick_random_part(gender, "facial")
 			desc["facial"] = {"key": tf, "albedo": c4, "roughness": 0.72 + (0.15 * randf()), "metalness": 0.0}
 
 	var glasses_chance: float = float(rule.get("glasses_chance", 0.30)) if has_season_rule else 0.30
+	if force_senior:
+		glasses_chance = maxf(glasses_chance, 0.55)
 	if randf() < glasses_chance and NpcMaker.get_randomizable_parts(gender, "glasses").size() > 0:
 		var t6: String = NpcMaker.pick_random_part_for_season(gender, "glasses", sk)
 		var c6 := Color(0.18 + 0.35 * randf(), 0.16 + 0.30 * randf(), 0.16 + 0.30 * randf())
@@ -390,33 +402,63 @@ func apply_npc_description(desc: Dictionary):
 	_emit_updated()
 
 
-func generate_seasonal_presets(season: String, count_per_gender: int = 4) -> PackedStringArray:
+static func _appearance_sig(cand: Dictionary) -> String:
+	return "%s|%s|%s|%s|%s|%s" % [
+		cand.get("hair", {}).get("key", ""),
+		cand.get("shirt", {}).get("key", ""),
+		cand.get("jacket", {}).get("key", ""),
+		cand.get("pants", {}).get("key", ""),
+		cand.get("back", {}).get("key", ""),
+		cand.get("neck", {}).get("key", ""),
+	]
+
+
+func generate_seasonal_presets(season: String, count_per_gender: int = 4, senior_ratio: float = 0.20, append_mode: bool = false) -> PackedStringArray:
 	var sk := season.to_lower()
 	var seasons_to_gen: Array = ["spring", "summer", "autumn", "winter"] if (sk == "" or sk == "all") else [sk]
 	var saved := PackedStringArray()
 	var seen_sig := {}
+
+	# Cross-file deduplication against existing guest presets when appending
+	if append_mode:
+		for existing_name in CampfireExporter.list_preset_names():
+			if existing_name.begins_with("guest_"):
+				var ex_spec: Dictionary = CampfireExporter.load_npc_spec(existing_name)
+				if not ex_spec.is_empty():
+					seen_sig[_appearance_sig(ex_spec)] = true
+
 	for sname in seasons_to_gen:
 		for g in ["male", "female"]:
 			var g_short := "m" if g == "male" else "f"
-			for idx in range(1, count_per_gender + 1):
+			var prefix := "guest_%s_%s_" % [sname, g_short]
+			var start_idx := 1
+			if append_mode:
+				for existing_name in CampfireExporter.list_preset_names():
+					if existing_name.begins_with(prefix):
+						var tail := existing_name.trim_prefix(prefix)
+						if tail.is_valid_int():
+							start_idx = maxi(start_idx, int(tail) + 1)
+
+			var senior_quota := int(round(float(count_per_gender) * clampf(senior_ratio, 0.0, 1.0)))
+			for offset in range(count_per_gender):
+				var idx := start_idx + offset
+				var want_senior: bool = (offset < senior_quota)
 				var chosen: Dictionary = {}
-				for _attempt in range(24):
-					var cand: Dictionary = build_random_npc_description(g, sname)
-					var sig := "%s|%s|%s|%s|%s|%s" % [
-						cand.get("hair", {}).get("key", ""),
-						cand.get("shirt", {}).get("key", ""),
-						cand.get("jacket", {}).get("key", ""),
-						cand.get("pants", {}).get("key", ""),
-						cand.get("back", {}).get("key", ""),
-						cand.get("neck", {}).get("key", ""),
-					]
+				for _attempt in range(28):
+					var cand: Dictionary = build_random_npc_description(g, sname, want_senior)
+					var sig := _appearance_sig(cand)
 					chosen = cand
 					if not seen_sig.has(sig):
 						seen_sig[sig] = true
 						break
-				var pname := "guest_%s_%s_%02d" % [sname, g_short, idx]
+				var pname := "%s%02d" % [prefix, idx]
 				var fpath := "res://character_maker/data/" + pname + ".npc"
-				var json_txt := CampfireExporter.encode_npc_json_text(chosen, {"season": sname, "generated": true})
+				var meta := {
+					"season": sname,
+					"generated": true,
+					"age_group": "senior" if want_senior else "adult",
+				}
+				var json_txt := CampfireExporter.encode_npc_json_text(chosen, meta)
 				var ff := FileAccess.open(fpath, FileAccess.WRITE)
 				if ff:
 					ff.store_string(json_txt)

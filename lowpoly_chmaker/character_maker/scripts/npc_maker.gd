@@ -36,6 +36,7 @@ const BODY_PARTS = {"male":{"belt":["male_belt_5_leather","male_belt_6_canvas","
 "neck":["male_neck_1_scarf","male_neck_2_bandana","male_neck_3_towel","male_neck_4_camera","male_neck_role_photographer_camera","male_neck_role_courier_badge"],
 "animation": {
 "standing": ["male_idle_1", "male_idle_2", "male_idle_3", "male_idle_4"],
+"walking": ["male_walk"],
 "seated": ["male_seat_1", "male_seat_2", "male_seat_3"],
 "working": ["male_working_1", "male_working_2", "male_working_3", "male_working_4"],
 "sleeping": ["male_sleep"]}},
@@ -54,6 +55,7 @@ const BODY_PARTS = {"male":{"belt":["male_belt_5_leather","male_belt_6_canvas","
 "neck":["female_neck_1_scarf","female_neck_2_bandana","female_neck_3_towel","female_neck_4_camera","female_neck_role_photographer_camera","female_neck_role_courier_badge"],
 "animation":{
 "standing": ["female_idle_1", "female_idle_2", "female_idle_3", "female_idle_4"],
+"walking": ["female_walk"],
 "seated": ["female_seat_1", "female_seat_2", "female_seat_3"],
 "working": ["female_working_1", "female_working_2", "female_working_3", "female_working_4"],
 "sleeping": ["female_sleep"]}}}
@@ -328,6 +330,14 @@ func is_senior_hair(hair_key: String) -> bool:
 		if hair_key.ends_with(suf):
 			return true
 	return false
+
+
+func get_senior_hair_parts(gender: String) -> Array:
+	var out: Array = []
+	for h in get_randomizable_parts(gender, "hair"):
+		if is_senior_hair(str(h)):
+			out.append(h)
+	return out
 
 
 func get_hair_color_for_hair(hair_key: String) -> String:

@@ -15,3 +15,4 @@ __pycache__/
 *.bak
 *.pre_plan1
 lowpoly_chmaker/character_maker/blender/backup_baseline/
+lowpoly_chmaker/character_maker/exports/

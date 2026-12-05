@@ -248,7 +248,13 @@ func set_animation(tt:String, aa: String):
 	npc_type = tt
 	animation_group = aa
 	var animation = NpcMaker.get_animation(npc_type, animation_group)
-	$AnimationPlayer.play(animation)
+	if has_node("AnimationPlayer") and $AnimationPlayer.has_animation(animation):
+		$AnimationPlayer.play(animation)
+
+
+func set_animation_speed(spd: float):
+	if has_node("AnimationPlayer"):
+		$AnimationPlayer.speed_scale = clampf(spd, 0.1, 3.0)
 
 
 func set_rest_pose():
