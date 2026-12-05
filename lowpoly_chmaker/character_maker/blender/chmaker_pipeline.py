@@ -1069,7 +1069,8 @@ def _extract_primary_texture(obj):
 
 
 def apply_spec_material(obj, slot_name, part_entry):
-    """Assign baked material parameters to surface 0 while preserving texture and accent slots."""
+    """Assign baked material parameters to surface 0 while preserving texture, gear, and accent slots,
+    and optionally tinting the primary cm_accent_* surface when 'accent' is supplied."""
     src_tex = _extract_primary_texture(obj)
     mat_new = build_part_material(
         slot_name,
@@ -1081,12 +1082,31 @@ def apply_spec_material(obj, slot_name, part_entry):
     if not obj.data.materials:
         obj.data.materials.append(mat_new)
         return
+    accent_val = part_entry.get("accent")
+    accent_applied = False
     for idx, cur in enumerate(obj.data.materials):
         if cur and (
             cur.name == "npcmaker_sclera"
             or cur.name == "npcmaker_buckle"
+            or cur.name.startswith("cm_gear_")
             or cur.name.startswith("cm_accent_")
         ):
+            if (
+                accent_val is not None
+                and not accent_applied
+                and idx >= 1
+                and cur.name.startswith("cm_accent_")
+                and cur.name != "cm_accent_mouth_dark"
+            ):
+                accent_mat = build_part_material(
+                    f"{slot_name}_accent",
+                    accent_val,
+                    part_entry.get("roughness", 0.85),
+                    part_entry.get("metalness", 0.0),
+                    tex_image=None,
+                )
+                obj.data.materials[idx] = accent_mat
+                accent_applied = True
             continue
         obj.data.materials[idx] = mat_new
 

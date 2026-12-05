@@ -37,6 +37,58 @@ static func list_preset_names() -> PackedStringArray:
 	return names
 
 
+static func _decode_color_val(v: Variant) -> Variant:
+	if v is Color:
+		return v
+	if v is String:
+		return Color(v)
+	if v is Array and v.size() >= 3:
+		return Color(float(v[0]), float(v[1]), float(v[2]), float(v[3]) if v.size() >= 4 else 1.0)
+	return v
+
+
+static func decode_npc_payload(raw: Dictionary) -> Dictionary:
+	var src: Dictionary = raw.get("parts", raw) if (raw.has("parts") and raw["parts"] is Dictionary) else raw
+	if not src.has("base"):
+		return {}
+	var out := {}
+	for slot in src.keys():
+		var entry = src[slot]
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var copy: Dictionary = (entry as Dictionary).duplicate(true)
+		if copy.has("albedo"):
+			copy["albedo"] = _decode_color_val(copy["albedo"])
+		if copy.has("accent") and copy["accent"] != null:
+			copy["accent"] = _decode_color_val(copy["accent"])
+		out[slot] = copy
+	return out
+
+
+static func encode_npc_json_text(npc_desc: Dictionary, meta: Dictionary = {}) -> String:
+	var parts := {}
+	for slot in npc_desc.keys():
+		var entry = npc_desc[slot]
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var copy := {}
+		for k in entry.keys():
+			var v = entry[k]
+			if k == "key":
+				copy[k] = NPC_MAKER_SCRIPT.resolve_part_key(str(v))
+			elif v is Color:
+				copy[k] = "#" + v.to_html(false)
+			elif v != null:
+				copy[k] = v
+		parts[slot] = copy
+	var payload := {
+		"schema_version": 2,
+		"meta": meta,
+		"parts": parts,
+	}
+	return JSON.stringify(payload, "  ", true)
+
+
 static func load_npc_spec(npc_name_or_path: String) -> Dictionary:
 	var path := npc_name_or_path
 	if not path.ends_with(".npc") and not path.contains("/"):
@@ -46,9 +98,22 @@ static func load_npc_spec(npc_name_or_path: String) -> Dictionary:
 	var ff := FileAccess.open(path, FileAccess.READ)
 	if not ff:
 		return {}
-	var data = ff.get_var()
+	var raw_bytes := ff.get_buffer(ff.get_length())
 	ff.close()
-	return data if typeof(data) == TYPE_DICTIONARY and data.has("base") else {}
+	if raw_bytes.is_empty():
+		return {}
+	var as_text := raw_bytes.get_string_from_utf8().strip_edges()
+	if as_text.begins_with("{"):
+		var parsed = JSON.parse_string(as_text)
+		if typeof(parsed) == TYPE_DICTIONARY:
+			return decode_npc_payload(parsed)
+		return {}
+	var ff2 := FileAccess.open(path, FileAccess.READ)
+	if not ff2:
+		return {}
+	var data = ff2.get_var()
+	ff2.close()
+	return decode_npc_payload(data) if typeof(data) == TYPE_DICTIONARY else {}
 
 
 static func serialize_spec(npc_desc: Dictionary) -> Dictionary:
@@ -66,7 +131,10 @@ static func serialize_spec(npc_desc: Dictionary) -> Dictionary:
 				copy[k] = NPC_MAKER_SCRIPT.resolve_part_key(str(v))
 			elif v is Color:
 				copy[k] = [v.r, v.g, v.b, v.a]
-			else:
+			elif (k == "albedo" or k == "accent") and v is String and v != "":
+				var cc := Color(v)
+				copy[k] = [cc.r, cc.g, cc.b, cc.a]
+			elif v != null:
 				copy[k] = v
 		out[slot] = copy
 	if npc_desc.has("bodysuit") and typeof(npc_desc["bodysuit"]) == TYPE_DICTIONARY:

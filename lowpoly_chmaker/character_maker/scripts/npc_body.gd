@@ -8,6 +8,43 @@ var _campfire_preview: bool = false
 var _campfire_shader: Shader = null
 var _active_hair_spec: Dictionary = {}
 var _active_helmet_key: String = ""
+var _default_accent_colors: Dictionary = {}
+
+
+static func _find_accent_surface_idx(mesh: Mesh) -> int:
+	if not mesh:
+		return -1
+	for s_idx in range(1, mesh.get_surface_count()):
+		var mat := mesh.surface_get_material(s_idx)
+		if mat == null:
+			continue
+		var mname := mat.resource_name
+		if mname.begins_with("cm_accent_") and mname != "cm_accent_mouth_dark":
+			return s_idx
+	return -1
+
+
+func part_has_accent(part: String) -> bool:
+	if not skeleton_node or part == "":
+		return false
+	var inode = skeleton_node.find_child(part, true, false)
+	if inode and inode is MeshInstance3D and inode.mesh:
+		return _find_accent_surface_idx(inode.mesh) >= 1
+	return false
+
+
+func get_part_accent_color(part: String) -> Color:
+	if not skeleton_node or part == "":
+		return Color.WHITE
+	var inode = skeleton_node.find_child(part, true, false)
+	if inode and inode is MeshInstance3D and inode.mesh:
+		var msh: Mesh = (inode as MeshInstance3D).mesh
+		var a_idx := _find_accent_surface_idx(msh)
+		if a_idx >= 1:
+			var mat: Material = msh.surface_get_material(a_idx)
+			if mat is BaseMaterial3D:
+				return (mat as BaseMaterial3D).albedo_color
+	return Color.WHITE
 
 
 func _prepare_surface_material(mesh: Mesh, surface_idx: int) -> BaseMaterial3D:
@@ -62,8 +99,11 @@ func _ready():
 			if i is MeshInstance3D and i.mesh:
 				var mesh = i.mesh.duplicate()
 				i.mesh = mesh
+				var a_idx := _find_accent_surface_idx(mesh)
 				for s_idx in range(mesh.get_surface_count()):
-					_prepare_surface_material(mesh, s_idx)
+					var mat := _prepare_surface_material(mesh, s_idx)
+					if s_idx == a_idx and mat:
+						_default_accent_colors[i.name] = mat.albedo_color
 			if i.name == "male" or i.name == "female":
 				pass
 			else:
@@ -105,7 +145,7 @@ func _is_helmet_part(part: String) -> bool:
 	return false
 
 
-func _apply_part_visual(part: String, p_color, p_rgh: float, p_met: float):
+func _apply_part_visual(part: String, p_color, p_rgh: float, p_met: float, p_accent = null):
 	if not skeleton_node:
 		return
 	var inode = skeleton_node.find_child(part, true, false)
@@ -116,6 +156,14 @@ func _apply_part_visual(part: String, p_color, p_rgh: float, p_met: float):
 				material.albedo_color = Color(p_color) if p_color is String else p_color
 				material.roughness = p_rgh
 				material.metallic = p_met
+		var a_idx := _find_accent_surface_idx(inode.mesh)
+		if a_idx >= 1:
+			var am = _prepare_surface_material(inode.mesh, a_idx)
+			if am:
+				if p_accent != null:
+					am.albedo_color = Color(p_accent) if p_accent is String else p_accent
+				elif _default_accent_colors.has(part):
+					am.albedo_color = _default_accent_colors[part]
 		_apply_campfire_preview_to_mesh(inode)
 		inode.show()
 
@@ -144,13 +192,14 @@ func _sync_hat_hair():
 			String(_active_hair_spec["key"]),
 			_active_hair_spec["albedo"],
 			float(_active_hair_spec["roughness"]),
-			float(_active_hair_spec["metalness"])
+			float(_active_hair_spec["metalness"]),
+			_active_hair_spec.get("accent", null)
 		)
 	else:
 		_hide_part_node(under_key)
 
 
-func set_part(part: String, p_color, p_rgh: float, p_met: float):
+func set_part(part: String, p_color, p_rgh: float, p_met: float, p_accent = null):
 	if not skeleton_node:
 		return
 	if _is_hair_part(part):
@@ -159,15 +208,16 @@ func set_part(part: String, p_color, p_rgh: float, p_met: float):
 			"albedo": p_color,
 			"roughness": p_rgh,
 			"metalness": p_met,
+			"accent": p_accent,
 		}
 		_sync_hat_hair()
 		return
 	if _is_helmet_part(part):
 		_active_helmet_key = part
-		_apply_part_visual(part, p_color, p_rgh, p_met)
+		_apply_part_visual(part, p_color, p_rgh, p_met, p_accent)
 		_sync_hat_hair()
 		return
-	_apply_part_visual(part, p_color, p_rgh, p_met)
+	_apply_part_visual(part, p_color, p_rgh, p_met, p_accent)
 
 
 func hide_part(part: String):

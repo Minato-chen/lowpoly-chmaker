@@ -11,6 +11,13 @@ const DEFAULT_DIST := 1.88
 const DEFAULT_TARGET_Y := 0.96
 const CAMPFIRE_VIRTUAL_HEIGHT := 270.0
 
+const ACCENT_SLOTS: Array[String] = [
+	"jacket", "shirt", "pants", "shoes", "helmet", "back", "neck", "belt", "glasses", "hair"
+]
+const REMOVABLE_SLOTS: Array[String] = [
+	"hair", "facial", "glasses", "belt", "jacket", "helmet", "back", "neck"
+]
+
 @onready var _viewport_container: SubViewportContainer = $PixelStageLayer/PixelViewportContainer
 @onready var _preview_viewport: SubViewport = $PixelStageLayer/PixelViewportContainer/PreviewViewport
 @onready var _npc_edit = $PixelStageLayer/PixelViewportContainer/PreviewViewport/Character/NPCEdit
@@ -27,16 +34,26 @@ var _campfire_preview_enabled: bool = false
 var _pixel_res_enabled: bool = false
 
 var _color_pickers: Dictionary = {}
+var _accent_pickers: Dictionary = {}
 var _rough_sliders: Dictionary = {}
 var _metal_sliders: Dictionary = {}
 var _part_labels: Dictionary = {}
+var _part_pickers: Dictionary = {}
+var _lock_buttons: Dictionary = {}
 var _season_picker: OptionButton = null
+var _undo_btn: Button = null
+var _redo_btn: Button = null
+var _role_filter_btn: CheckButton = null
+var _indexed_gender: String = ""
+var _indexed_show_roles: bool = true
 
 
 func _ready():
 	_build_extra_slot_sections()
 	_build_season_toolbar()
+	_build_preview_bar_extras()
 	_apply_editor_theme()
+	_attach_skin_lock()
 	_index_ui_controls($CanvasLayer/C/HB)
 	_populate_pose_options()
 	_refresh_presets()
@@ -46,6 +63,24 @@ func _ready():
 	NpcMaker.connect("npc_updated", Callable(self, "_on_npc_updated"))
 	_npc_edit.create_npc("male")
 	_sync_gender_ui()
+
+
+func _unhandled_input(event: InputEvent):
+	if event is InputEventKey and event.pressed and not event.echo:
+		var focus_owner := get_viewport().gui_get_focus_owner()
+		if focus_owner is LineEdit or focus_owner is TextEdit:
+			return
+		var key_ev := event as InputEventKey
+		var accel: bool = key_ev.meta_pressed or key_ev.ctrl_pressed
+		if accel and key_ev.keycode == KEY_Z:
+			if key_ev.shift_pressed:
+				_on_redo_pressed()
+			else:
+				_on_undo_pressed()
+			get_viewport().set_input_as_handled()
+		elif accel and key_ev.keycode == KEY_Y:
+			_on_redo_pressed()
+			get_viewport().set_input_as_handled()
 
 
 func _rebind_slot_recursive(node: Node, slot_name: String):
@@ -80,37 +115,123 @@ func _build_extra_slot_sections():
 
 func _build_season_toolbar():
 	var left_v := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V") as VBoxContainer
-	if not left_v or left_v.has_node("SeasonRow"):
+	if not left_v:
 		return
-	var row := HBoxContainer.new()
-	row.name = "SeasonRow"
-	row.add_theme_constant_override("separation", 6)
+	if not left_v.has_node("SeasonRow"):
+		var row := HBoxContainer.new()
+		row.name = "SeasonRow"
+		row.add_theme_constant_override("separation", 6)
 
-	var opt := OptionButton.new()
-	opt.name = "SeasonPicker"
-	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	opt.fit_to_longest_item = false
-	opt.clip_text = true
-	opt.custom_minimum_size = Vector2(120.0, 32.0)
-	for lbl in NpcMaker.SEASON_LABELS:
-		opt.add_item(lbl)
-	opt.select(0)
-	opt.item_selected.connect(_on_season_selected)
-	row.add_child(opt)
-	_season_picker = opt
+		var opt := OptionButton.new()
+		opt.name = "SeasonPicker"
+		opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		opt.fit_to_longest_item = false
+		opt.clip_text = true
+		opt.custom_minimum_size = Vector2(120.0, 32.0)
+		for lbl in NpcMaker.SEASON_LABELS:
+			opt.add_item(lbl)
+		opt.select(0)
+		opt.item_selected.connect(_on_season_selected)
+		row.add_child(opt)
+		_season_picker = opt
 
-	var gen_btn := Button.new()
-	gen_btn.name = "GenPool"
-	gen_btn.text = "Gen Pool"
-	gen_btn.tooltip_text = "Generate non-duplicate seasonal guest .npc presets (4M+4F per season)"
-	gen_btn.custom_minimum_size.y = 32.0
-	gen_btn.pressed.connect(_on_gen_pool_pressed)
-	row.add_child(gen_btn)
+		var gen_btn := Button.new()
+		gen_btn.name = "GenPool"
+		gen_btn.text = "Gen Pool"
+		gen_btn.tooltip_text = "Generate non-duplicate seasonal guest .npc presets (4M+4F per season)"
+		gen_btn.custom_minimum_size.y = 32.0
+		gen_btn.pressed.connect(_on_gen_pool_pressed)
+		row.add_child(gen_btn)
 
-	left_v.add_child(row)
-	var cf_row := left_v.get_node_or_null("CampfireRow")
-	if cf_row:
-		left_v.move_child(row, cf_row.get_index() + 1)
+		left_v.add_child(row)
+		var cf_row := left_v.get_node_or_null("CampfireRow")
+		if cf_row:
+			left_v.move_child(row, cf_row.get_index() + 1)
+
+	if not left_v.has_node("ToolRow"):
+		var trow := HBoxContainer.new()
+		trow.name = "ToolRow"
+		trow.add_theme_constant_override("separation", 6)
+
+		var recolor_btn := Button.new()
+		recolor_btn.name = "RecolorBtn"
+		recolor_btn.text = "Recolor"
+		recolor_btn.tooltip_text = "Re-roll 60-30-10 seasonal colors while keeping all equipped parts"
+		recolor_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		recolor_btn.custom_minimum_size.y = 30.0
+		recolor_btn.pressed.connect(_on_recolor_pressed)
+		trow.add_child(recolor_btn)
+
+		var unlock_btn := Button.new()
+		unlock_btn.name = "UnlockAllBtn"
+		unlock_btn.text = "Unlock All"
+		unlock_btn.tooltip_text = "Unlock all locked slots"
+		unlock_btn.custom_minimum_size.y = 30.0
+		unlock_btn.pressed.connect(_on_unlock_all_pressed)
+		trow.add_child(unlock_btn)
+
+		var role_cb := CheckButton.new()
+		role_cb.name = "RoleFilter"
+		role_cb.text = "Roles"
+		role_cb.tooltip_text = "Show/hide role_ outfit parts in part pickers and < / > cycling"
+		role_cb.button_pressed = true
+		role_cb.custom_minimum_size.y = 30.0
+		role_cb.toggled.connect(_on_role_filter_toggled)
+		trow.add_child(role_cb)
+		_role_filter_btn = role_cb
+
+		left_v.add_child(trow)
+		var s_row := left_v.get_node_or_null("SeasonRow")
+		if s_row:
+			left_v.move_child(trow, s_row.get_index() + 1)
+
+
+func _build_preview_bar_extras():
+	var hbox := get_node_or_null("CanvasLayer/C/HB/Transparent/PreviewBar/Panel/HBox") as HBoxContainer
+	if not hbox or hbox.has_node("CamPresetsSep"):
+		return
+
+	var sep1 := VSeparator.new()
+	sep1.name = "CamPresetsSep"
+	hbox.add_child(sep1)
+
+	for cam_def in [
+		["CamFull", "Full", "Full body view"],
+		["CamFace", "Face", "Close-up face & hair view"],
+		["CamBack", "Back", "Rear 3/4 view for backpacks & hair"],
+		["CamSide", "Side", "Side profile view"],
+	]:
+		var btn := Button.new()
+		btn.name = cam_def[0]
+		btn.text = cam_def[1]
+		btn.tooltip_text = cam_def[2]
+		btn.custom_minimum_size.y = 28.0
+		btn.pressed.connect(_on_cam_preset_pressed.bind(cam_def[1].to_lower()))
+		hbox.add_child(btn)
+
+	var sep2 := VSeparator.new()
+	sep2.name = "UndoSep"
+	hbox.add_child(sep2)
+
+	var u_btn := Button.new()
+	u_btn.name = "UndoBtn"
+	u_btn.text = "Undo"
+	u_btn.tooltip_text = "Undo last change (Cmd/Ctrl+Z)"
+	u_btn.custom_minimum_size.y = 28.0
+	u_btn.disabled = true
+	u_btn.pressed.connect(_on_undo_pressed)
+	hbox.add_child(u_btn)
+	_undo_btn = u_btn
+
+	var r_btn := Button.new()
+	r_btn.name = "RedoBtn"
+	r_btn.text = "Redo"
+	r_btn.tooltip_text = "Redo change (Cmd/Ctrl+Shift+Z)"
+	r_btn.custom_minimum_size.y = 28.0
+	r_btn.disabled = true
+	r_btn.pressed.connect(_on_redo_pressed)
+	hbox.add_child(r_btn)
+	_redo_btn = r_btn
 
 
 func _apply_editor_theme():
@@ -184,17 +305,55 @@ func _style_section_header(lbl: Label):
 	lbl.modulate = Color(0.88, 0.93, 1.0)
 
 
+func _ensure_header_lock(section: Control, slot: String) -> int:
+	if not section:
+		return 0
+	if _lock_buttons.has(slot):
+		var existing_row := section.get_node_or_null("HeaderRow")
+		return existing_row.get_index() if existing_row else 0
+	var header := section.get_node_or_null("Label") as Label
+	if not header:
+		return 0
+	_style_section_header(header)
+	var h_idx := header.get_index()
+	var hrow := HBoxContainer.new()
+	hrow.name = "HeaderRow"
+	hrow.add_theme_constant_override("separation", 6)
+	section.add_child(hrow)
+	section.move_child(hrow, h_idx)
+	section.remove_child(header)
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hrow.add_child(header)
+
+	var lbtn := Button.new()
+	lbtn.name = "LockBtn"
+	lbtn.toggle_mode = true
+	lbtn.text = "Lock"
+	lbtn.tooltip_text = "Lock this slot during Randomize / Recolor"
+	lbtn.add_theme_font_size_override("font_size", 13)
+	lbtn.custom_minimum_size = Vector2(58.0, 24.0)
+	lbtn.modulate = Color(0.75, 0.80, 0.88, 0.80)
+	lbtn.toggled.connect(_on_slot_lock_toggled.bind(slot, lbtn))
+	hrow.add_child(lbtn)
+	_lock_buttons[slot] = lbtn
+	return hrow.get_index()
+
+
+func _attach_skin_lock():
+	var skin_sec := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V/Skin") as Control
+	if skin_sec:
+		_ensure_header_lock(skin_sec, "base")
+
+
 func _ensure_part_label(section: Control, slot: String):
 	if not section or _part_labels.has(slot):
 		return
-	var header := section.get_node_or_null("Label") as Label
-	if header:
-		_style_section_header(header)
 	if section.name != "Glasses" and not section.has_node("Divider"):
 		var sep := HSeparator.new()
 		sep.name = "Divider"
 		section.add_child(sep)
 		section.move_child(sep, 0)
+	var header_idx := _ensure_header_lock(section, slot)
 	var part_lbl := Label.new()
 	part_lbl.name = "PartName"
 	part_lbl.text = "▸ (none)"
@@ -202,9 +361,47 @@ func _ensure_part_label(section: Control, slot: String):
 	part_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	part_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	section.add_child(part_lbl)
-	var header_idx: int = header.get_index() if header else -1
 	section.move_child(part_lbl, header_idx + 1)
 	_part_labels[slot] = part_lbl
+
+	# Direct part selector dropdown right below PartName
+	var picker := OptionButton.new()
+	picker.name = "PartPicker"
+	picker.fit_to_longest_item = false
+	picker.clip_text = true
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.custom_minimum_size = Vector2(120.0, 28.0)
+	picker.add_theme_font_size_override("font_size", 14)
+	picker.item_selected.connect(_on_part_picker_selected.bind(slot, picker))
+	section.add_child(picker)
+	section.move_child(picker, header_idx + 2)
+	_part_pickers[slot] = picker
+
+
+func _ensure_accent_picker(color_btn: Control, slot: String):
+	if not ACCENT_SLOTS.has(slot) or _accent_pickers.has(slot):
+		return
+	var row := color_btn.get_parent() as HBoxContainer
+	if not row or row.has_node("AccentPicker"):
+		return
+	var albl := Label.new()
+	albl.name = "AccentLabel"
+	albl.text = "Acc."
+	albl.add_theme_font_size_override("font_size", 14)
+
+	var apick := ColorPickerButton.new()
+	apick.name = "AccentPicker"
+	apick.tooltip_text = "Secondary accent color (for multi-material parts)"
+	apick.custom_minimum_size = Vector2(40.0, 26.0)
+	apick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	apick.color_changed.connect(_on_accent_color_changed.bind(slot))
+
+	var idx := color_btn.get_index()
+	row.add_child(albl)
+	row.move_child(albl, idx + 1)
+	row.add_child(apick)
+	row.move_child(apick, idx + 2)
+	_accent_pickers[slot] = {"label": albl, "picker": apick}
 
 
 func _index_ui_controls(root: Node):
@@ -218,17 +415,18 @@ func _index_ui_controls(root: Node):
 					"button_set_color.gd":
 						(child as Control).custom_minimum_size.y = maxf((child as Control).custom_minimum_size.y, 26.0)
 					"button_set_custom_color.gd":
-						(child as Control).custom_minimum_size = Vector2(maxf((child as Control).custom_minimum_size.x, 54.0), maxf((child as Control).custom_minimum_size.y, 26.0))
+						(child as Control).custom_minimum_size = Vector2(maxf((child as Control).custom_minimum_size.x, 44.0), maxf((child as Control).custom_minimum_size.y, 26.0))
 						if not _color_pickers.has(slot):
 							_color_pickers[slot] = []
 						_color_pickers[slot].append(child)
+						_ensure_accent_picker(child as Control, slot)
 					"button_set_roughness.gd":
-						(child as Control).custom_minimum_size = Vector2(maxf((child as Control).custom_minimum_size.x, 54.0), maxf((child as Control).custom_minimum_size.y, 24.0))
+						(child as Control).custom_minimum_size = Vector2(maxf((child as Control).custom_minimum_size.x, 46.0), maxf((child as Control).custom_minimum_size.y, 24.0))
 						if not _rough_sliders.has(slot):
 							_rough_sliders[slot] = []
 						_rough_sliders[slot].append(child)
 					"button_set_metalness.gd":
-						(child as Control).custom_minimum_size = Vector2(maxf((child as Control).custom_minimum_size.x, 54.0), maxf((child as Control).custom_minimum_size.y, 24.0))
+						(child as Control).custom_minimum_size = Vector2(maxf((child as Control).custom_minimum_size.x, 46.0), maxf((child as Control).custom_minimum_size.y, 24.0))
 						if not _metal_sliders.has(slot):
 							_metal_sliders[slot] = []
 						_metal_sliders[slot].append(child)
@@ -240,6 +438,31 @@ func _index_ui_controls(root: Node):
 							if section:
 								_ensure_part_label(section, slot)
 		_index_ui_controls(child)
+
+
+func _refresh_part_pickers(force: bool = false):
+	var cur_gender: String = _npc_edit.npc_type
+	var cur_roles: bool = _npc_edit.show_role_parts
+	if not force and cur_gender == _indexed_gender and cur_roles == _indexed_show_roles:
+		return
+	_indexed_gender = cur_gender
+	_indexed_show_roles = cur_roles
+	for slot in _part_pickers.keys():
+		var picker := _part_pickers[slot] as OptionButton
+		if not picker:
+			continue
+		picker.clear()
+		var idx := 0
+		if REMOVABLE_SLOTS.has(slot):
+			picker.add_item("(none)")
+			picker.set_item_metadata(idx, "")
+			idx += 1
+		var parts: Array = _npc_edit.get_filtered_parts(slot)
+		for p in parts:
+			var pkey := str(p)
+			picker.add_item(NpcMaker.get_human_part_name(pkey, slot))
+			picker.set_item_metadata(idx, pkey)
+			idx += 1
 
 
 func _populate_pose_options():
@@ -280,16 +503,36 @@ func _sync_gender_ui():
 	var facial_panel := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V/FacialHair") as Control
 	if facial_panel:
 		facial_panel.visible = not is_female
+	_refresh_part_pickers(false)
+
+
+func _sync_lock_buttons():
+	for slot in _lock_buttons.keys():
+		var lbtn := _lock_buttons[slot] as Button
+		if not lbtn:
+			continue
+		var locked: bool = _npc_edit.is_slot_locked(slot)
+		lbtn.set_pressed_no_signal(locked)
+		lbtn.text = "Locked" if locked else "Lock"
+		lbtn.modulate = Color(1.0, 0.80, 0.35, 1.0) if locked else Color(0.75, 0.80, 0.88, 0.80)
+
+
+func _sync_undo_buttons():
+	if _undo_btn:
+		_undo_btn.disabled = not _npc_edit.can_undo()
+	if _redo_btn:
+		_redo_btn.disabled = not _npc_edit.can_redo()
 
 
 func _sync_ui_from_description(desc: Dictionary):
+	_refresh_part_pickers(false)
 	for slot in _part_labels.keys():
 		var part_lbl := _part_labels[slot] as Label
 		if not part_lbl:
 			continue
 		var has_part: bool = desc.has(slot) and desc[slot] is Dictionary and str(desc[slot].get("key", "")) != ""
+		var pkey: String = str(desc[slot].get("key", "")) if has_part else ""
 		if has_part:
-			var pkey: String = str(desc[slot].get("key", ""))
 			part_lbl.text = "▸ " + pkey
 			part_lbl.tooltip_text = pkey
 			part_lbl.modulate = Color(0.55, 0.87, 1.0)
@@ -297,6 +540,23 @@ func _sync_ui_from_description(desc: Dictionary):
 			part_lbl.text = "▸ (none)"
 			part_lbl.tooltip_text = "No part equipped"
 			part_lbl.modulate = Color(0.52, 0.57, 0.65)
+
+		if _part_pickers.has(slot):
+			var picker := _part_pickers[slot] as OptionButton
+			if picker:
+				var found_idx := -1
+				for i in range(picker.item_count):
+					if str(picker.get_item_metadata(i)) == pkey:
+						found_idx = i
+						break
+				if found_idx == -1 and pkey != "":
+					# Equipped part might be a role part while filter is off — append temporarily so display stays truthful
+					picker.add_item(NpcMaker.get_human_part_name(pkey, slot))
+					found_idx = picker.item_count - 1
+					picker.set_item_metadata(found_idx, pkey)
+				if found_idx >= 0:
+					picker.select(found_idx)
+
 	for slot in _color_pickers.keys():
 		var active: bool = desc.has(slot) and desc[slot] is Dictionary
 		var entry: Dictionary = desc[slot] if active else {}
@@ -307,6 +567,26 @@ func _sync_ui_from_description(desc: Dictionary):
 				if active:
 					var raw_col: Variant = entry.get("albedo", Color.WHITE)
 					picker.color = Color(raw_col) if raw_col is String else raw_col
+
+	for slot in _accent_pickers.keys():
+		var info: Dictionary = _accent_pickers[slot]
+		var albl := info["label"] as Label
+		var apick := info["picker"] as ColorPickerButton
+		var active: bool = desc.has(slot) and desc[slot] is Dictionary
+		var pkey: String = str(desc[slot].get("key", "")) if active else ""
+		var has_acc: bool = active and _npc_edit.npc_id != null and _npc_edit.npc_id.part_has_accent(pkey)
+		if apick:
+			apick.disabled = not has_acc
+			apick.modulate.a = 1.0 if has_acc else 0.30
+			if has_acc:
+				var raw_acc: Variant = desc[slot].get("accent", null)
+				if raw_acc != null:
+					apick.color = Color(raw_acc) if raw_acc is String else raw_acc
+				else:
+					apick.color = _npc_edit.npc_id.get_part_accent_color(pkey)
+		if albl:
+			albl.modulate.a = 0.90 if has_acc else 0.35
+
 	for slot in _rough_sliders.keys():
 		var active: bool = desc.has(slot) and desc[slot] is Dictionary
 		var rval: float = float(desc[slot].get("roughness", 0.5)) if active else 0.5
@@ -325,6 +605,8 @@ func _sync_ui_from_description(desc: Dictionary):
 				slider.modulate.a = 1.0 if active else 0.45
 				if active:
 					slider.set_value_no_signal(mval)
+	_sync_lock_buttons()
+	_sync_undo_buttons()
 
 
 func _set_file_status(msg: String, is_error: bool = false):
@@ -406,6 +688,77 @@ func _reset_camera():
 	_cam_dist = DEFAULT_DIST
 	_cam_target_y = DEFAULT_TARGET_Y
 	_update_camera()
+
+
+func set_camera_preset(preset_name: String):
+	var is_m: bool = (_npc_edit.npc_type != "female")
+	match preset_name:
+		"face":
+			_cam_yaw = 0.08
+			_cam_pitch = -0.04
+			_cam_dist = 0.72
+			_cam_target_y = 1.56 if is_m else 1.44
+		"back":
+			_cam_yaw = PI - 0.35
+			_cam_pitch = -0.10
+			_cam_dist = 1.75
+			_cam_target_y = 1.08 if is_m else 1.00
+		"side":
+			_cam_yaw = -PI * 0.5
+			_cam_pitch = -0.06
+			_cam_dist = 1.72
+			_cam_target_y = 1.05 if is_m else 0.98
+		_:
+			_reset_camera()
+			return
+	_update_camera()
+
+
+func _on_cam_preset_pressed(preset_name: String):
+	set_camera_preset(preset_name)
+
+
+func _on_slot_lock_toggled(toggled_on: bool, slot: String, _btn: Button):
+	_npc_edit.set_slot_locked(slot, toggled_on)
+	_sync_lock_buttons()
+
+
+func _on_unlock_all_pressed():
+	_npc_edit.unlock_all_slots()
+	_sync_lock_buttons()
+	_set_file_status("All slots unlocked.")
+
+
+func _on_recolor_pressed():
+	_npc_edit.randomize_colors_only(_active_season)
+	_set_file_status("Recolored (%s palette)" % _active_season)
+
+
+func _on_role_filter_toggled(toggled_on: bool):
+	_npc_edit.show_role_parts = toggled_on
+	_refresh_part_pickers(true)
+	_sync_ui_from_description(_npc_edit.npc_description)
+
+
+func _on_part_picker_selected(idx: int, slot: String, picker: OptionButton):
+	if idx < 0 or idx >= picker.item_count:
+		return
+	var pkey := str(picker.get_item_metadata(idx))
+	NpcMaker.emit_signal("select_item", slot, pkey)
+
+
+func _on_accent_color_changed(col: Color, slot: String):
+	NpcMaker.emit_signal("set_accent_color", slot, col)
+
+
+func _on_undo_pressed():
+	if _npc_edit.undo():
+		_set_file_status("Undo")
+
+
+func _on_redo_pressed():
+	if _npc_edit.redo():
+		_set_file_status("Redo")
 
 
 func _on_viewport_gui_input(event: InputEvent):
@@ -493,11 +846,11 @@ func _on_Save_pressed():
 	if fname == "":
 		_set_file_status("Enter filename before saving.", true)
 		return
-	NpcMaker.emit_signal("npc_save", fname)
+	_npc_edit.npc_save(fname, {"season": _active_season})
 	var path := "res://character_maker/data/" + fname + ".npc"
 	if FileAccess.file_exists(path):
 		_refresh_presets(fname)
-		_set_file_status("Saved: " + path)
+		_set_file_status("Saved JSON: " + path)
 	else:
 		_set_file_status("Save failed: " + path, true)
 

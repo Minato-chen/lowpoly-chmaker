@@ -2,9 +2,11 @@ extends Node
 
 
 signal set_color
+signal set_accent_color
 signal set_roughness
 signal set_metalness
 signal next_item
+signal select_item
 signal remove_item
 
 signal direct_add_item
@@ -75,6 +77,22 @@ const SEASON_PALETTES := {
 	"summer": ["e6ccb2", "7fb3b8", "d9a05b", "8fb996", "e07a5f", "f2e8cf", "5c8ab5", "d4b483"],
 	"autumn": ["9c6644", "b07d4f", "7f5539", "6b705c", "a47148", "bc6c25", "5c6b57", "8d5b4c"],
 	"winter": ["3d4c5c", "5b6b7c", "7a3b3b", "3c5446", "6b5b4e", "4a4e57", "8b6e54", "d9d4cc"],
+}
+
+const NEUTRAL_BOTTOM_PALETTES := {
+	"all": ["2f3b47", "3a4654", "4a4e57", "5c5346", "7a6a53", "4d5645", "2b3038", "8c7b62"],
+	"spring": ["3b4c5e", "6e6556", "8d826e", "4b594b", "3d4652", "a89b84"],
+	"summer": ["4d647a", "b8a484", "9c8b6e", "586358", "3e4d5e", "cfc2a8"],
+	"autumn": ["3a434d", "5c4a3a", "4a5244", "6e5b46", "2e333a", "7a6852"],
+	"winter": ["2a323b", "3d3b38", "36404a", "4a3d33", "2f3a36", "524c44"],
+}
+
+const SEASON_ACCENT_PALETTES := {
+	"all": ["c85a46", "d99b38", "4c8c78", "5b7fa6", "a64b4b", "c9b48a", "6f8c56"],
+	"spring": ["d97a66", "6fa88e", "e0b85c", "739bb8", "c98d7c", "f0e6d2"],
+	"summer": ["e06a4f", "4fa3a8", "e8b948", "5d8ec2", "f2e8cf", "74ab78"],
+	"autumn": ["c45b33", "d1943b", "8c3b3b", "587556", "d4b88c", "9e5438"],
+	"winter": ["a83b3b", "c98c3e", "4b7368", "d6cec2", "6b8096", "8c4d3e"],
 }
 
 const SEASON_RULES := {
@@ -328,6 +346,95 @@ func get_season_color(season: String, fallback_style: String = "EARTH") -> Color
 	var v2: float = clamp(cc.g + 0.04 - (0.08 * randf()), 0.0, 1.0)
 	var v3: float = clamp(cc.b + 0.04 - (0.08 * randf()), 0.0, 1.0)
 	return Color(v1, v2, v3)
+
+
+static func color_distance(a: Color, b: Color) -> float:
+	var dr := a.r - b.r
+	var dg := a.g - b.g
+	var db := a.b - b.b
+	return sqrt(0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db)
+
+
+func pick_contrasting_color(hex_pool: Array, avoid: Array = [], min_dist: float = 0.22, jitter: float = 0.04) -> Color:
+	if hex_pool.is_empty():
+		return Color("7f8c8d")
+	var best_col := Color(String(hex_pool[randi() % hex_pool.size()]))
+	var best_score: float = -1.0
+	var attempts := mini(hex_pool.size() * 2, 16)
+	for _i in range(attempts):
+		var raw := Color(String(hex_pool[randi() % hex_pool.size()]))
+		var cand := Color(
+			clampf(raw.r + jitter - (2.0 * jitter * randf()), 0.0, 1.0),
+			clampf(raw.g + jitter - (2.0 * jitter * randf()), 0.0, 1.0),
+			clampf(raw.b + jitter - (2.0 * jitter * randf()), 0.0, 1.0)
+		)
+		var min_d := 9.9
+		for av in avoid:
+			var av_c: Color = Color(av) if av is String else av
+			min_d = minf(min_d, color_distance(cand, av_c))
+		if avoid.is_empty() or min_d >= min_dist:
+			return cand
+		if min_d > best_score:
+			best_score = min_d
+			best_col = cand
+	return best_col
+
+
+func get_season_bottom_color(season: String, avoid: Array = []) -> Color:
+	var sk := season.to_lower()
+	var pool: Array = NEUTRAL_BOTTOM_PALETTES[sk] if NEUTRAL_BOTTOM_PALETTES.has(sk) else NEUTRAL_BOTTOM_PALETTES["all"]
+	return pick_contrasting_color(pool, avoid, 0.18, 0.03)
+
+
+func get_season_main_color(season: String, fallback_style: String = "EARTH", avoid: Array = []) -> Color:
+	var sk := season.to_lower()
+	var pool: Array = SEASON_PALETTES[sk] if SEASON_PALETTES.has(sk) else STYLE.get(fallback_style, SEASON_PALETTES["autumn"])
+	return pick_contrasting_color(pool, avoid, 0.24, 0.04)
+
+
+func get_season_accent_color(season: String, avoid: Array = []) -> Color:
+	var sk := season.to_lower()
+	var pool: Array = SEASON_ACCENT_PALETTES[sk] if SEASON_ACCENT_PALETTES.has(sk) else SEASON_ACCENT_PALETTES["all"]
+	return pick_contrasting_color(pool, avoid, 0.26, 0.04)
+
+
+func derive_accent_color(primary: Color, season: String = "all") -> Color:
+	if randf() < 0.55:
+		# Harmonious seasonal pop accent contrasting against primary
+		return get_season_accent_color(season, [primary])
+	# Tasteful lighter cream/trim or deeper tone-on-tone contrast
+	var luma := 0.299 * primary.r + 0.587 * primary.g + 0.114 * primary.b
+	if luma < 0.42:
+		return primary.lerp(Color(0.92, 0.89, 0.82), 0.55)
+	return primary.darkened(0.42)
+
+
+static func get_human_part_name(part_key: String, slot: String = "") -> String:
+	if part_key == "":
+		return "(none)"
+	var s := part_key
+	for pref in ["male_", "female_"]:
+		if s.begins_with(pref):
+			s = s.substr(pref.length())
+			break
+	var slot_prefixes := [slot + "_", "hat_", "beard_", "eye_"]
+	for sp in slot_prefixes:
+		if sp != "_" and s.begins_with(sp):
+			s = s.substr(sp.length())
+			break
+	var is_role := s.begins_with("role_")
+	if is_role:
+		s = s.substr(5)
+	var toks := s.split("_", false)
+	var clean_toks: PackedStringArray = PackedStringArray()
+	for i in range(toks.size()):
+		if i == 0 and toks[i].is_valid_int() and toks.size() > 1:
+			continue
+		clean_toks.append(toks[i].capitalize())
+	var label := " ".join(clean_toks)
+	if label == "":
+		label = part_key
+	return ("[Role] " + label) if is_role else label
 
 
 func get_randomizable_parts_for_season(npc_type: String, slot: String, season: String = "all") -> Array:
