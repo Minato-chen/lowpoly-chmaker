@@ -72,7 +72,7 @@ const SENIOR_HAIR_COLORS := ["d4d2cc", "b5b2aa", "8f8c86", "6b6863", "c8c2b6"]
 const SENIOR_HAIR_SUFFIXES := ["_receding", "_balding_ring", "_swept_senior", "_grandma_bun", "_short_perm", "_bob_mature"]
 
 const SEASON_KEYS: Array[String] = ["all", "spring", "summer", "autumn", "winter"]
-const SEASON_LABELS: Array[String] = ["Season: All", "Spring", "Summer", "Autumn", "Winter"]
+const SEASON_LABELS: Array[String] = ["季节：全部", "季节：春", "季节：夏", "季节：秋", "季节：冬"]
 
 const SEASON_PALETTES := {
 	"spring": ["7ea681", "b5c99a", "e8dfca", "89a8b2", "d6a99d", "607d8b", "c9b79c", "5c7c66"],
@@ -419,9 +419,212 @@ func derive_accent_color(primary: Color, season: String = "all") -> Color:
 	return primary.darkened(0.42)
 
 
+const PART_ZH_DICT := {
+	# Back & Neck
+	"hiking_pack": "大型登山包",
+	"daypack": "日用双肩包",
+	"bedroll": "斜挎睡袋卷",
+	"messenger": "斜挎邮差包",
+	"musician_guitar": "民谣吉他",
+	"forager_basket": "采摘背篓",
+	"scarf": "针织围巾",
+	"bandana": "三角领巾",
+	"towel": "搭肩毛巾",
+	"camera": "复古相机",
+	"photographer_camera": "长焦单反",
+	"courier_badge": "快递工牌",
+	# Jackets
+	"plaid": "格子衬衫外套",
+	"anorak": "套头冲锋衣",
+	"fleece_vest": "抓绒马甲",
+	"hoodie": "连帽卫衣",
+	"chore": "工装夹克",
+	"cardigan": "针织开衫",
+	"denim": "牛仔外套",
+	"puffer_vest": "羽绒马甲",
+	"puffer": "羽绒服",
+	"poncho": "雨衣斗篷",
+	"parka": "派克棉服",
+	"bomber": "飞行员夹克",
+	"sweater_vest": "毛衣背心",
+	"coach": "教练夹克",
+	"overcoat": "长款大衣",
+	"workshop_apron": "木工围裙",
+	"grocer_vest_apron": "杂货马甲围裙",
+	"outfitter_vest": "装备商马甲",
+	"blacksmith_apron": "铁匠皮围裙",
+	"reporter_trench": "记者风衣",
+	"ranger_vest": "护林员马甲",
+	"chef_apron": "厨师围裙",
+	"angler_vest": "钓鱼马甲",
+	"musician_fringe": "流苏演出服",
+	"forager_smock": "采摘罩衫",
+	"photographer_vest": "摄影师马甲",
+	"courier_hi_vis": "反光工作服",
+	# Shirts
+	"plaid_inner": "格子内搭",
+	"henley": "亨利衫",
+	"crewtee": "圆领T恤",
+	"knit": "针织毛衣",
+	"polo": "Polo衫",
+	"turtleneck": "高领毛衣",
+	"oxford": "牛津衬衫",
+	"striped": "海魂条纹衫",
+	"pocket_tee": "口袋T恤",
+	"aloha": "夏威夷花衬衫",
+	"raglan": "插肩七分袖",
+	"tank": "无袖背心",
+	"camp_tee": "露营印花T恤",
+	"stripe_tee": "夏日条纹T恤",
+	"safari_short": "短袖猎装衫",
+	"tiedye_tee": "扎染T恤",
+	"ringer_tee": "撞色滚边T恤",
+	"workshop_chambray": "工装青年布衫",
+	"grocer_standcollar": "立领商贩衫",
+	"outfitter_field": "户外野战衫",
+	"blacksmith_tunic": "铁匠粗布衫",
+	"reporter_necktie": "领带衬衫",
+	"ranger_uniform": "护林员制服",
+	"chef_coat": "厨师白褂",
+	"courier_polo": "快递Polo衫",
+	# Pants & Skirts
+	"cargo": "工装长裤",
+	"hiking_shorts": "徒步短裤",
+	"jeans": "牛仔裤",
+	"chino": "休闲卡其裤",
+	"sweatpants": "运动卫裤",
+	"wide": "阔腿裤",
+	"cargo_shorts": "工装短裤",
+	"carpenter": "护膝木工裤",
+	"corduroy": "灯芯绒裤",
+	"cropped_chino": "九分卡其裤",
+	"cropped_wide": "九分阔腿裤",
+	"jogger_cargo": "束脚工装裤",
+	"athletic_shorts": "运动短裤",
+	"midi_skirt": "中长半身裙",
+	"pleated_skirt": "百褶短裙",
+	"denim_skirt": "牛仔半裙",
+	"workshop_doubleknee": "双膝工装裤",
+	"grocer_slacks": "商贩西裤",
+	"blacksmith_trousers": "铁匠护膝裤",
+	"ranger_patrol": "护林巡逻裤",
+	"chef_check": "厨师格子裤",
+	"angler_waders": "涉水背带裤",
+	# Shoes
+	"hiking": "登山鞋",
+	"camp_clog": "营地洞洞鞋",
+	"sneakers": "运动鞋",
+	"loafers": "乐福鞋",
+	"hightop": "高帮帆布鞋",
+	"chelsea": "切尔西靴",
+	"rain_boots": "防雨胶靴",
+	"camp_sandals": "户外凉鞋",
+	"workshop_mocboot": "工装靴",
+	"grocer_oxford": "牛津皮鞋",
+	"blacksmith_boots": "铁匠重靴",
+	"ranger_boots": "护林军靴",
+	"chef_clogs": "厨师防滑鞋",
+	"angler_boots": "涉水胶靴",
+	# Hats
+	"boonie": "奔尼渔夫帽",
+	"beanie": "针织冷帽",
+	"baseball": "棒球帽",
+	"straw": "草帽",
+	"ushanka": "雷锋毛帽",
+	"pom_beanie": "毛球冷帽",
+	"headband": "运动发带",
+	"bucket_knit": "针织盆帽",
+	"workshop_cap": "工装鸭舌帽",
+	"grocer_newsboy": "报童帽",
+	"outfitter_trail": "户外宽檐帽",
+	"blacksmith_bandana": "铁匠头巾",
+	"reporter_beret": "贝雷帽",
+	"ranger_campaign": "护林阔檐帽",
+	"chef_toque": "厨师高帽",
+	"angler_sun": "垂钓遮阳帽",
+	"musician_fedora": "礼帽",
+	"forager_conical": "竹编斗笠",
+	"photographer_cap": "反戴鸭舌帽",
+	"courier_cap": "快递帽",
+	# Belts & Glasses
+	"leather": "皮带",
+	"canvas": "帆布腰带",
+	"utility_1": "多功能腰带",
+	"fannypack": "腰包",
+	"canteen": "水壶腰带",
+	"carabiner": "登山扣腰带",
+	"workshop_toolbelt": "工具腰带",
+	"ranger_radio": "对讲机腰带",
+	"sunglasses": "墨镜",
+	"everyday": "日常方框镜",
+	"round": "圆框眼镜",
+	"aviator": "飞行员墨镜",
+	"halfrim": "半框眼镜",
+	"workshop_goggles": "护目镜",
+	"grocer_round": "圆框老花镜",
+	"reporter_browline": "眉框眼镜",
+	"angler_polarized": "偏光太阳镜",
+	# Hair & Facial & Expressions
+	"crop": "利落短发",
+	"curtain": "中分碎发",
+	"sidepart": "三七偏分",
+	"manbun": "丸子头",
+	"layered": "层次中短发",
+	"buzz": "寸头",
+	"quiff": "飞机头",
+	"comma": "逗号刘海",
+	"curly": "自然卷发",
+	"mullet": "狼尾短发",
+	"receding": "后移发际线(老年)",
+	"balding_ring": "地中海(老年)",
+	"swept_senior": "大背头(老年)",
+	"frenchbob": "法式波波头",
+	"ponytail": "高马尾",
+	"lowbun": "低发髻",
+	"braids": "双麻花辫",
+	"waves": "波浪长发",
+	"pixie": "精灵短发",
+	"clavicle": "锁骨发",
+	"halfup": "半扎发",
+	"buns": "双丸子头",
+	"wolf": "狼尾中长发",
+	"grandma_bun": "盘发发髻(老年)",
+	"short_perm": "短卷烫发(老年)",
+	"bob_mature": "熟龄波波头(老年)",
+	"boxed": "方络腮胡",
+	"goatee": "山羊胡",
+	"chinstrap": "下巴环胡",
+	"handlebar": "八字翘胡",
+	"stubble": "络腮胡茬",
+	"mustache_neat": "修整小胡子",
+	"full_trim": "修剪大胡子",
+	"blacksmith_1": "铁匠浓胡",
+	"smile": "微笑",
+	"relaxed": "放松",
+	"almond": "杏仁眼",
+	"bright": "明亮",
+	"focused": "专注",
+	"wink": "眨眼",
+	"sleepy": "困倦",
+	"grin": "露齿笑",
+	"smirk": "坏笑",
+	"calm": "平静",
+	"soft_smile": "浅笑",
+	"open_laugh": "大笑",
+	"pout": "嘟嘴",
+	"surprise": "惊讶",
+	"thick": "浓眉",
+	"gentle": "温柔眉",
+	"arch": "挑眉",
+	"sharp": "剑眉",
+	"worried": "八字忧愁眉",
+	"furrowed": "紧锁眉头",
+}
+
+
 static func get_human_part_name(part_key: String, slot: String = "") -> String:
 	if part_key == "":
-		return "(none)"
+		return "(无)"
 	var s := part_key
 	for pref in ["male_", "female_"]:
 		if s.begins_with(pref):
@@ -440,11 +643,19 @@ static func get_human_part_name(part_key: String, slot: String = "") -> String:
 	for i in range(toks.size()):
 		if i == 0 and toks[i].is_valid_int() and toks.size() > 1:
 			continue
-		clean_toks.append(toks[i].capitalize())
-	var label := " ".join(clean_toks)
-	if label == "":
-		label = part_key
-	return ("[Role] " + label) if is_role else label
+		clean_toks.append(toks[i])
+	var stem := "_".join(clean_toks)
+	var zh := ""
+	if PART_ZH_DICT.has(stem):
+		zh = str(PART_ZH_DICT[stem])
+	elif stem.is_valid_int():
+		zh = "款式 " + stem
+	else:
+		var cap := PackedStringArray()
+		for t in clean_toks:
+			cap.append(t.capitalize())
+		zh = " ".join(cap) if not cap.is_empty() else part_key
+	return ("[职业] " + zh) if is_role else zh
 
 
 func get_randomizable_parts_for_season(npc_type: String, slot: String, season: String = "all") -> Array:

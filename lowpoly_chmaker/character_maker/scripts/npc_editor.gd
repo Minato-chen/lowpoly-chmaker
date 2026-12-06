@@ -3,13 +3,41 @@ extends Node3D
 const CAMPFIRE_SHADER := preload("res://character_maker/shaders/campfire_pixel_preview.gdshader")
 
 const POSE_KEYS: Array[String] = ["standing", "seated", "working", "sleeping", "walking", "rest"]
-const POSE_LABELS: Array[String] = ["Standing", "Seated", "Working", "Sleeping", "Walk", "Rest"]
+const POSE_LABELS: Array[String] = ["站姿", "坐姿", "劳作", "睡眠", "走路", "绑定态"]
 
 const LIGHT_KEYS: Array[String] = ["studio", "daylight", "sunset", "night"]
-const LIGHT_LABELS: Array[String] = ["Studio", "Daylight", "Sunset", "Night"]
+const LIGHT_LABELS: Array[String] = ["棚拍光", "日光", "黄昏", "夜光"]
 
 const BG_KEYS: Array[String] = ["dark", "meadow", "snow", "night"]
-const BG_LABELS: Array[String] = ["BG: Dark", "BG: Meadow", "BG: Snow", "BG: Night"]
+const BG_LABELS: Array[String] = ["深灰底", "草地底", "雪地底", "夜空底"]
+
+const SEASON_ZH: Dictionary = {
+	"all": "全部",
+	"spring": "春季",
+	"summer": "夏季",
+	"autumn": "秋季",
+	"winter": "冬季",
+}
+
+const SECTION_TITLE_ZH: Dictionary = {
+	"Skin": "肤色",
+	"Eyes": "眼睛",
+	"Lips": "嘴型",
+	"Browns": "眉毛",
+	"Hair": "发型",
+	"Facial hair": "胡须",
+	"Glasses": "眼镜",
+	"Shirt": "上衣",
+	"Pants": "下装",
+	"Body suit": "连体服",
+	"Belt": "腰带",
+	"Shoes": "鞋子",
+	"Mask": "面罩",
+	"Coat/Jacket": "外套",
+	"Hat / Helmet": "帽子",
+	"Back / Gear": "背负",
+	"Neck / Scarf": "颈饰",
+}
 
 const DEFAULT_YAW := 0.0
 const DEFAULT_PITCH := -0.117
@@ -70,11 +98,11 @@ var _export_root_edit: LineEdit = null
 var _stage_env: Environment = null
 var _ui_scale_mode_idx: int = 0
 const UI_SCALE_MODES: Array = [
-	{"label": "UI: Auto", "scale": 0.0},
-	{"label": "UI: 125%", "scale": 1.25},
-	{"label": "UI: 150%", "scale": 1.50},
-	{"label": "UI: 175%", "scale": 1.75},
-	{"label": "UI: 100%", "scale": 1.00},
+	{"label": "缩放 自动", "scale": 0.0},
+	{"label": "缩放 125%", "scale": 1.25},
+	{"label": "缩放 150%", "scale": 1.50},
+	{"label": "缩放 175%", "scale": 1.75},
+	{"label": "缩放 100%", "scale": 1.00},
 ]
 var _indexed_gender: String = ""
 var _indexed_show_roles: bool = true
@@ -82,8 +110,12 @@ var _indexed_show_roles: bool = true
 
 func _ready():
 	_fit_initial_window_for_screen()
+	var win := get_window()
+	if win:
+		win.title = "低模角色捏人编辑器"
 	_init_stage_environment()
 	_build_extra_slot_sections()
+	_localize_scene_ui()
 	_build_season_toolbar()
 	_build_preview_bar_extras()
 	_build_pool_dialog()
@@ -96,7 +128,6 @@ func _ready():
 	_apply_ui_scale()
 	_apply_lighting_and_bg()
 	_reset_camera()
-	var win := get_window()
 	if win and not win.size_changed.is_connected(_on_window_resized):
 		win.size_changed.connect(_on_window_resized)
 	_viewport_container.resized.connect(_apply_pixel_resolution)
@@ -104,9 +135,6 @@ func _ready():
 	NpcMaker.connect("npc_updated", Callable(self, "_on_npc_updated"))
 	_npc_edit.create_npc("male")
 	_sync_gender_ui()
-	var batch_btn := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V/CampfireRow/BatchAll") as Button
-	if batch_btn:
-		batch_btn.tooltip_text = "Incremental export of changed .npc presets (+portraits & manifest). Hold Shift to force full rebuild."
 
 
 func _init_stage_environment():
@@ -161,7 +189,7 @@ func _apply_ui_scale():
 		win.content_scale_factor = target
 	if _ui_scale_btn:
 		if float(mode["scale"]) <= 0.0:
-			_ui_scale_btn.text = "UI %d%%" % roundi(target * 100.0)
+			_ui_scale_btn.text = "缩放 %d%%" % roundi(target * 100.0)
 		else:
 			_ui_scale_btn.text = str(mode["label"])
 
@@ -204,6 +232,68 @@ func _rebind_slot_recursive(node: Node, slot_name: String):
 		_rebind_slot_recursive(child, slot_name)
 
 
+func _season_zh(season_key: String) -> String:
+	return str(SEASON_ZH.get(season_key.to_lower(), season_key))
+
+
+func _localize_section_controls(node: Node):
+	if node is Label:
+		var lbl := node as Label
+		if SECTION_TITLE_ZH.has(lbl.text):
+			lbl.text = str(SECTION_TITLE_ZH[lbl.text])
+		else:
+			match lbl.text:
+				"Type":
+					lbl.text = "款式"
+				"Color":
+					lbl.text = "主色"
+				"Rough.:":
+					lbl.text = "粗糙:"
+				"Metal.:":
+					lbl.text = "金属:"
+	elif node is Button:
+		var btn := node as Button
+		if btn.text == "Remove":
+			btn.text = "移除"
+	for child in node.get_children():
+		_localize_section_controls(child)
+
+
+func _localize_scene_ui():
+	var btn_map := {
+		"CanvasLayer/C/HB/LeftControl/M/V/File/Randomize": ["随机", "按当前季节随机生成整套角色外观（保留已锁定部位）"],
+		"CanvasLayer/C/HB/LeftControl/M/V/File/Load": ["载入", "载入输入框中指定的 .npc 预设"],
+		"CanvasLayer/C/HB/LeftControl/M/V/File/Save": ["保存", "将当前角色保存为 JSON v2 格式的 .npc 预设"],
+		"CanvasLayer/C/HB/LeftControl/M/V/CampfireRow/ToCampfire": ["导出单个", "导出当前角色到 3D-Pixel-Campfire（含 128×128 透明头像与清单）"],
+		"CanvasLayer/C/HB/LeftControl/M/V/CampfireRow/BatchAll": ["批量导出", "增量导出所有已变更的 .npc 预设（含头像与清单）；按住 Shift 点击可强制全量重建"],
+		"CanvasLayer/C/HB/LeftControl/M/V/Sex/Male": ["男性", "切换为男性基础体型"],
+		"CanvasLayer/C/HB/LeftControl/M/V/Sex/Female": ["女性", "切换为女性基础体型"],
+		"CanvasLayer/C/HB/Transparent/PreviewBar/Panel/HBox/CampfireShaderToggle": ["篝火着色", "启用 3D-Pixel-Campfire 五阶光照与 Bayer 抖动着色器预览"],
+		"CanvasLayer/C/HB/Transparent/PreviewBar/Panel/HBox/PixelResToggle": ["270p像素", "模拟 3D-Pixel-Campfire 270p 整数倍邻近缩放与硬阴影效果"],
+		"CanvasLayer/C/HB/Transparent/PreviewBar/Panel/HBox/ResetViewBtn": ["重置视角", "重置相机到默认正面视角（也可双击视口重置）"],
+	}
+	for path in btn_map.keys():
+		var b := get_node_or_null(path) as BaseButton
+		if b:
+			var cfg: Array = btn_map[path]
+			if b is Button:
+				(b as Button).text = str(cfg[0])
+			b.tooltip_text = str(cfg[1])
+
+	var fname_edit := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V/File/FileName") as LineEdit
+	if fname_edit:
+		fname_edit.placeholder_text = "输入预设名"
+
+	var pose_opt := get_node_or_null("CanvasLayer/C/HB/Transparent/PreviewBar/Panel/HBox/PoseOption") as OptionButton
+	if pose_opt:
+		pose_opt.tooltip_text = "切换角色预览动作姿态"
+
+	for side_root_path in ["CanvasLayer/C/HB/LeftControl/M/V", "CanvasLayer/C/HB/RightControl/M/S/V"]:
+		var side_root := get_node_or_null(side_root_path)
+		if side_root:
+			_localize_section_controls(side_root)
+
+
 func _build_extra_slot_sections():
 	var right_v := get_node_or_null("CanvasLayer/C/HB/RightControl/M/S/V") as VBoxContainer
 	if not right_v:
@@ -211,7 +301,7 @@ func _build_extra_slot_sections():
 	var helmet_sec := right_v.get_node_or_null("Helmet") as Control
 	if not helmet_sec:
 		return
-	for pair in [["Back", "Back / Gear", "back"], ["Neck", "Neck / Scarf", "neck"]]:
+	for pair in [["Back", "背负", "back"], ["Neck", "颈饰", "neck"]]:
 		var node_name: String = pair[0]
 		var title: String = pair[1]
 		var slot: String = pair[2]
@@ -250,16 +340,16 @@ func _build_season_toolbar():
 
 		var gen_btn := Button.new()
 		gen_btn.name = "GenPool"
-		gen_btn.text = "Gen Pool"
-		gen_btn.tooltip_text = "Configure seasonal guest pool generation and Contact Sheet rendering"
+		gen_btn.text = "批量生成"
+		gen_btn.tooltip_text = "打开季节 NPC 批量生成与角色总览图（Contact Sheet）配置"
 		gen_btn.custom_minimum_size.y = 32.0
 		gen_btn.pressed.connect(_on_gen_pool_pressed)
 		row.add_child(gen_btn)
 
 		var del_btn := Button.new()
 		del_btn.name = "DeletePresetBtn"
-		del_btn.text = "Del"
-		del_btn.tooltip_text = "Delete the .npc preset named in Filename (with confirmation)"
+		del_btn.text = "删除"
+		del_btn.tooltip_text = "删除当前预设名对应的 .npc 文件（需二次确认）"
 		del_btn.modulate = Color(1.0, 0.72, 0.72, 1.0)
 		del_btn.custom_minimum_size.y = 32.0
 		del_btn.pressed.connect(_on_delete_preset_pressed)
@@ -267,8 +357,8 @@ func _build_season_toolbar():
 
 		var paths_btn := Button.new()
 		paths_btn.name = "PathsBtn"
-		paths_btn.text = "Paths"
-		paths_btn.tooltip_text = "Configure Blender executable and export target directory"
+		paths_btn.text = "路径"
+		paths_btn.tooltip_text = "配置 Blender 可执行程序与导出目标目录"
 		paths_btn.custom_minimum_size.y = 32.0
 		paths_btn.pressed.connect(_on_paths_pressed)
 		row.add_child(paths_btn)
@@ -285,8 +375,8 @@ func _build_season_toolbar():
 
 		var recolor_btn := Button.new()
 		recolor_btn.name = "RecolorBtn"
-		recolor_btn.text = "Recolor"
-		recolor_btn.tooltip_text = "Re-roll 60-30-10 seasonal colors while keeping all equipped parts"
+		recolor_btn.text = "换配色"
+		recolor_btn.tooltip_text = "保持当前穿搭部件不变，按季节 60-30-10 色板重新配色"
 		recolor_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		recolor_btn.custom_minimum_size.y = 30.0
 		recolor_btn.pressed.connect(_on_recolor_pressed)
@@ -294,16 +384,16 @@ func _build_season_toolbar():
 
 		var unlock_btn := Button.new()
 		unlock_btn.name = "UnlockAllBtn"
-		unlock_btn.text = "Unlock All"
-		unlock_btn.tooltip_text = "Unlock all locked slots"
+		unlock_btn.text = "全解锁"
+		unlock_btn.tooltip_text = "解锁所有已锁定的部位"
 		unlock_btn.custom_minimum_size.y = 30.0
 		unlock_btn.pressed.connect(_on_unlock_all_pressed)
 		trow.add_child(unlock_btn)
 
 		var role_cb := CheckButton.new()
 		role_cb.name = "RoleFilter"
-		role_cb.text = "Roles"
-		role_cb.tooltip_text = "Show/hide role_ outfit parts in part pickers and < / > cycling"
+		role_cb.text = "职业件"
+		role_cb.tooltip_text = "在部件下拉列表与 < / > 切换中显示或隐藏职业专属部件"
 		role_cb.button_pressed = true
 		role_cb.custom_minimum_size.y = 32.0
 		role_cb.toggled.connect(_on_role_filter_toggled)
@@ -312,8 +402,8 @@ func _build_season_toolbar():
 
 		var scale_btn := Button.new()
 		scale_btn.name = "UIScaleBtn"
-		scale_btn.text = "UI Auto"
-		scale_btn.tooltip_text = "Cycle UI zoom (Auto / 125% / 150% / 175% / 100%)"
+		scale_btn.text = "缩放 自动"
+		scale_btn.tooltip_text = "切换界面缩放比例（自动 / 125% / 150% / 175% / 100%）"
 		scale_btn.custom_minimum_size.y = 32.0
 		scale_btn.pressed.connect(_on_ui_scale_pressed)
 		trow.add_child(scale_btn)
@@ -357,17 +447,17 @@ func _build_preview_bar_extras():
 	row2_panel.add_child(row2)
 
 	for cam_def in [
-		["CamFull", "Full", "Full body view"],
-		["CamFace", "Face", "Close-up face & hair view"],
-		["CamBack", "Back", "Rear 3/4 view for backpacks & hair"],
-		["CamSide", "Side", "Side profile view"],
+		["CamFull", "full", "全身", "全身正面视角"],
+		["CamFace", "face", "面部", "面部与发型特写视角"],
+		["CamBack", "back", "背面", "背面斜视角（检查背包与后发）"],
+		["CamSide", "side", "侧面", "侧面轮廓视角"],
 	]:
 		var btn := Button.new()
 		btn.name = cam_def[0]
-		btn.text = cam_def[1]
-		btn.tooltip_text = cam_def[2]
+		btn.text = cam_def[2]
+		btn.tooltip_text = cam_def[3]
 		btn.custom_minimum_size.y = 28.0
-		btn.pressed.connect(_on_cam_preset_pressed.bind(cam_def[1].to_lower()))
+		btn.pressed.connect(_on_cam_preset_pressed.bind(cam_def[1]))
 		row2.add_child(btn)
 
 	var sep_s := VSeparator.new()
@@ -377,8 +467,8 @@ func _build_preview_bar_extras():
 	var sm_btn := Button.new()
 	sm_btn.name = "SlowMoBtn"
 	sm_btn.toggle_mode = true
-	sm_btn.text = "0.5x"
-	sm_btn.tooltip_text = "Toggle 0.5x slow-motion animation playback to inspect clipping"
+	sm_btn.text = "0.5x慢放"
+	sm_btn.tooltip_text = "切换 0.5 倍慢动作播放，便于检查走路等动作是否穿模"
 	sm_btn.custom_minimum_size.y = 28.0
 	sm_btn.toggled.connect(_on_slow_mo_toggled)
 	row2.add_child(sm_btn)
@@ -386,10 +476,10 @@ func _build_preview_bar_extras():
 
 	var l_opt := OptionButton.new()
 	l_opt.name = "LightPicker"
-	l_opt.tooltip_text = "Stage lighting preset"
+	l_opt.tooltip_text = "切换预览灯光预设"
 	l_opt.fit_to_longest_item = false
 	l_opt.clip_text = true
-	l_opt.custom_minimum_size = Vector2(96.0, 28.0)
+	l_opt.custom_minimum_size = Vector2(92.0, 28.0)
 	for ll in LIGHT_LABELS:
 		l_opt.add_item(ll)
 	l_opt.select(0)
@@ -399,10 +489,10 @@ func _build_preview_bar_extras():
 
 	var bg_opt := OptionButton.new()
 	bg_opt.name = "BgPicker"
-	bg_opt.tooltip_text = "Stage background preset"
+	bg_opt.tooltip_text = "切换预览背景颜色预设"
 	bg_opt.fit_to_longest_item = false
 	bg_opt.clip_text = true
-	bg_opt.custom_minimum_size = Vector2(114.0, 28.0)
+	bg_opt.custom_minimum_size = Vector2(96.0, 28.0)
 	for bl in BG_LABELS:
 		bg_opt.add_item(bl)
 	bg_opt.select(0)
@@ -416,8 +506,8 @@ func _build_preview_bar_extras():
 
 	var u_btn := Button.new()
 	u_btn.name = "UndoBtn"
-	u_btn.text = "Undo"
-	u_btn.tooltip_text = "Undo last change (Cmd/Ctrl+Z)"
+	u_btn.text = "撤销"
+	u_btn.tooltip_text = "撤销上一步操作（Cmd/Ctrl+Z）"
 	u_btn.custom_minimum_size.y = 28.0
 	u_btn.disabled = true
 	u_btn.pressed.connect(_on_undo_pressed)
@@ -426,8 +516,8 @@ func _build_preview_bar_extras():
 
 	var r_btn := Button.new()
 	r_btn.name = "RedoBtn"
-	r_btn.text = "Redo"
-	r_btn.tooltip_text = "Redo change (Cmd/Ctrl+Shift+Z)"
+	r_btn.text = "重做"
+	r_btn.tooltip_text = "重做已撤销的操作（Cmd/Ctrl+Shift+Z）"
 	r_btn.custom_minimum_size.y = 28.0
 	r_btn.disabled = true
 	r_btn.pressed.connect(_on_redo_pressed)
@@ -453,20 +543,20 @@ func _build_pool_dialog():
 		return
 	var dlg := AcceptDialog.new()
 	dlg.name = "PoolDialog"
-	dlg.title = "Seasonal Pool & Contact Sheet"
-	dlg.ok_button_text = "Generate Pool"
-	dlg.add_cancel_button("Close")
-	var sheet_btn := dlg.add_button("Contact Sheet", false, "contact_sheet")
-	sheet_btn.tooltip_text = "Render an overview grid PNG of presets matching the selected season"
+	dlg.title = "季节批量生成与角色总览图"
+	dlg.ok_button_text = "开始生成"
+	dlg.add_cancel_button("关闭")
+	var sheet_btn := dlg.add_button("生成总览图", false, "contact_sheet")
+	sheet_btn.tooltip_text = "将匹配所选季节的所有预设渲染为网格总览图 PNG"
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 10)
-	vb.custom_minimum_size = Vector2(360.0, 0.0)
+	vb.custom_minimum_size = Vector2(380.0, 0.0)
 	dlg.add_child(vb)
 
 	var r1 := HBoxContainer.new()
 	var l1 := Label.new()
-	l1.text = "Season:"
+	l1.text = "目标季节："
 	l1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var s_opt := OptionButton.new()
 	s_opt.custom_minimum_size = Vector2(160.0, 30.0)
@@ -479,7 +569,7 @@ func _build_pool_dialog():
 
 	var r2 := HBoxContainer.new()
 	var l2 := Label.new()
-	l2.text = "Count per gender (M + F):"
+	l2.text = "每性别生成数量（男 + 女）："
 	l2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var c_spin := SpinBox.new()
 	c_spin.min_value = 1
@@ -493,7 +583,7 @@ func _build_pool_dialog():
 
 	var r3 := HBoxContainer.new()
 	var l3 := Label.new()
-	l3.text = "Senior ratio (%):"
+	l3.text = "老年角色占比（%）："
 	l3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sr_spin := SpinBox.new()
 	sr_spin.min_value = 0
@@ -507,7 +597,7 @@ func _build_pool_dialog():
 	_pool_senior_spin = sr_spin
 
 	var app_cb := CheckBox.new()
-	app_cb.text = "Append new indices (keep existing guest_* presets)"
+	app_cb.text = "追加编号（保留现有 guest_* 预设并自动去重）"
 	app_cb.button_pressed = true
 	vb.add_child(app_cb)
 	_pool_append_cb = app_cb
@@ -526,8 +616,9 @@ func _build_manage_dialogs():
 	if not ui_root.has_node("DeletePresetDialog"):
 		var cdlg := ConfirmationDialog.new()
 		cdlg.name = "DeletePresetDialog"
-		cdlg.title = "Delete Preset"
-		cdlg.ok_button_text = "Delete"
+		cdlg.title = "删除预设"
+		cdlg.ok_button_text = "确认删除"
+		cdlg.cancel_button_text = "取消"
 		cdlg.confirmed.connect(_on_delete_preset_confirmed)
 		ui_root.add_child(cdlg)
 		_delete_dialog = cdlg
@@ -535,18 +626,18 @@ func _build_manage_dialogs():
 	if not ui_root.has_node("PathsDialog"):
 		var pdlg := AcceptDialog.new()
 		pdlg.name = "PathsDialog"
-		pdlg.title = "Blender & Export Paths"
-		pdlg.ok_button_text = "Save"
-		pdlg.add_cancel_button("Cancel")
-		pdlg.add_button("Reset Auto", false, "reset_defaults")
+		pdlg.title = "Blender 与导出路径配置"
+		pdlg.ok_button_text = "保存"
+		pdlg.add_cancel_button("取消")
+		pdlg.add_button("恢复自动检测", false, "reset_defaults")
 
 		var vb := VBoxContainer.new()
 		vb.add_theme_constant_override("separation", 10)
-		vb.custom_minimum_size = Vector2(520.0, 0.0)
+		vb.custom_minimum_size = Vector2(540.0, 0.0)
 		pdlg.add_child(vb)
 
 		var l1 := Label.new()
-		l1.text = "Blender Executable (leave blank for auto-detect):"
+		l1.text = "Blender 可执行文件路径（留空则自动检测）："
 		vb.add_child(l1)
 		var b_edit := LineEdit.new()
 		b_edit.placeholder_text = CampfireExporter.resolve_blender_bin()
@@ -555,7 +646,7 @@ func _build_manage_dialogs():
 		_blender_path_edit = b_edit
 
 		var l2 := Label.new()
-		l2.text = "Export Project / Output Root (leave blank for auto-detect):"
+		l2.text = "导出目标项目 / 输出根目录（留空则自动检测）："
 		vb.add_child(l2)
 		var e_edit := LineEdit.new()
 		e_edit.placeholder_text = CampfireExporter.resolve_campfire_root()
@@ -576,15 +667,15 @@ func _on_delete_preset_pressed():
 		if picker and picker.selected > 0:
 			fname = picker.get_item_text(picker.selected)
 	if fname == "":
-		_set_file_status("Select or enter a preset name to delete.", true)
+		_set_file_status("请先选择或输入要删除的预设名。", true)
 		return
 	var path := "res://character_maker/data/" + fname + ".npc"
 	if not FileAccess.file_exists(path):
-		_set_file_status("Preset not found: " + fname, true)
+		_set_file_status("未找到预设：" + fname, true)
 		return
 	_pending_delete_name = fname
 	if _delete_dialog:
-		_delete_dialog.dialog_text = "Delete preset '%s.npc'?\nThis permanently removes the file from character_maker/data/." % fname
+		_delete_dialog.dialog_text = "确定删除预设“%s.npc”吗？\n此操作将永久移除 character_maker/data/ 中的该文件。" % fname
 		_delete_dialog.popup_centered()
 
 
@@ -598,9 +689,9 @@ func _on_delete_preset_confirmed():
 		if fn_edit and fn_edit.text.strip_edges().trim_suffix(".npc") == target:
 			fn_edit.text = ""
 		_refresh_presets()
-		_set_file_status("Deleted preset: " + target + ".npc")
+		_set_file_status("已删除预设：" + target + ".npc")
 	else:
-		_set_file_status("Delete failed: " + target, true)
+		_set_file_status("删除失败：" + target, true)
 
 
 func _on_paths_pressed():
@@ -620,9 +711,9 @@ func _on_paths_dialog_confirmed():
 	var b_val := _blender_path_edit.text.strip_edges() if _blender_path_edit else ""
 	var e_val := _export_root_edit.text.strip_edges() if _export_root_edit else ""
 	if CampfireExporter.save_settings(b_val, e_val):
-		_set_file_status("Saved paths -> export: " + CampfireExporter.resolve_campfire_root().get_file())
+		_set_file_status("已保存路径配置 -> 目标目录：" + CampfireExporter.resolve_campfire_root().get_file())
 	else:
-		_set_file_status("Failed to save path settings.", true)
+		_set_file_status("保存路径配置失败。", true)
 
 
 func _on_paths_dialog_custom_action(action: StringName):
@@ -635,7 +726,7 @@ func _on_paths_dialog_custom_action(action: StringName):
 	if _export_root_edit:
 		_export_root_edit.text = ""
 		_export_root_edit.placeholder_text = CampfireExporter.resolve_campfire_root()
-	_set_file_status("Paths reset to auto-detect.")
+	_set_file_status("已恢复自动路径检测。")
 
 
 func _apply_editor_theme():
@@ -646,10 +737,25 @@ func _apply_editor_theme():
 		var panel := get_node_or_null(side_path) as Control
 		if panel:
 			panel.custom_minimum_size.x = 420.0
+	var cjk_font := SystemFont.new()
+	cjk_font.font_names = PackedStringArray([
+		"PingFang SC",
+		"Hiragino Sans GB",
+		"Microsoft YaHei",
+		"Noto Sans CJK SC",
+		"Source Han Sans SC",
+		"Helvetica Neue",
+		"Arial",
+	])
+	cjk_font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+
 	var theme := Theme.new()
+	theme.default_font = cjk_font
 	theme.default_font_size = 17
-	for cls in ["Label", "Button", "OptionButton", "CheckButton", "LineEdit", "PopupMenu", "ColorPickerButton", "TooltipLabel"]:
+	for cls in ["Label", "Button", "OptionButton", "CheckButton", "CheckBox", "LineEdit", "SpinBox", "PopupMenu", "ColorPickerButton", "TooltipLabel"]:
 		theme.set_font_size("font_size", cls, 17)
+	theme.set_font("title_font", "Window", cjk_font)
+	theme.set_font_size("title_font_size", "Window", 17)
 	theme.set_constant("v_separation", "PopupMenu", 7)
 
 	var line_sb := StyleBoxFlat.new()
@@ -668,6 +774,9 @@ func _apply_editor_theme():
 	sep_sb.thickness = 1
 	theme.set_stylebox("separator", "HSeparator", sep_sb)
 	ui_root.theme = theme
+	for dlg in [_pool_dialog, _delete_dialog, _paths_dialog]:
+		if dlg:
+			dlg.theme = theme
 
 	var preview_panel := get_node_or_null("CanvasLayer/C/HB/Transparent/PreviewBar/Panel") as PanelContainer
 	if preview_panel:
@@ -736,10 +845,10 @@ func _ensure_header_lock(section: Control, slot: String) -> int:
 	var lbtn := Button.new()
 	lbtn.name = "LockBtn"
 	lbtn.toggle_mode = true
-	lbtn.text = "Lock"
-	lbtn.tooltip_text = "Lock this slot during Randomize / Recolor"
+	lbtn.text = "锁定"
+	lbtn.tooltip_text = "随机生成或重新配色时锁定此部位"
 	lbtn.add_theme_font_size_override("font_size", 13)
-	lbtn.custom_minimum_size = Vector2(58.0, 24.0)
+	lbtn.custom_minimum_size = Vector2(54.0, 24.0)
 	lbtn.modulate = Color(0.75, 0.80, 0.88, 0.80)
 	lbtn.toggled.connect(_on_slot_lock_toggled.bind(slot, lbtn))
 	hrow.add_child(lbtn)
@@ -764,7 +873,7 @@ func _ensure_part_label(section: Control, slot: String):
 	var header_idx := _ensure_header_lock(section, slot)
 	var part_lbl := Label.new()
 	part_lbl.name = "PartName"
-	part_lbl.text = "▸ (none)"
+	part_lbl.text = "▸ (无)"
 	part_lbl.add_theme_font_size_override("font_size", 14)
 	part_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	part_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -794,12 +903,12 @@ func _ensure_accent_picker(color_btn: Control, slot: String):
 		return
 	var albl := Label.new()
 	albl.name = "AccentLabel"
-	albl.text = "Acc."
+	albl.text = "辅色"
 	albl.add_theme_font_size_override("font_size", 14)
 
 	var apick := ColorPickerButton.new()
 	apick.name = "AccentPicker"
-	apick.tooltip_text = "Secondary accent color (for multi-material parts)"
+	apick.tooltip_text = "辅助配色（用于双材质/多材质部件）"
 	apick.custom_minimum_size = Vector2(40.0, 26.0)
 	apick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	apick.color_changed.connect(_on_accent_color_changed.bind(slot))
@@ -862,7 +971,7 @@ func _refresh_part_pickers(force: bool = false):
 		picker.clear()
 		var idx := 0
 		if REMOVABLE_SLOTS.has(slot):
-			picker.add_item("(none)")
+			picker.add_item("(无)")
 			picker.set_item_metadata(idx, "")
 			idx += 1
 		var parts: Array = _npc_edit.get_filtered_parts(slot)
@@ -891,7 +1000,7 @@ func _refresh_presets(select_name: String = ""):
 	picker.clip_text = true
 	picker.custom_minimum_size.x = 120.0
 	picker.clear()
-	picker.add_item("-- Presets --")
+	picker.add_item("-- 预设列表 --")
 	picker.set_item_disabled(0, true)
 	var presets: PackedStringArray = CampfireExporter.list_preset_names()
 	var select_idx: int = 0
@@ -921,7 +1030,7 @@ func _sync_lock_buttons():
 			continue
 		var locked: bool = _npc_edit.is_slot_locked(slot)
 		lbtn.set_pressed_no_signal(locked)
-		lbtn.text = "Locked" if locked else "Lock"
+		lbtn.text = "已锁" if locked else "锁定"
 		lbtn.modulate = Color(1.0, 0.80, 0.35, 1.0) if locked else Color(0.75, 0.80, 0.88, 0.80)
 
 
@@ -942,11 +1051,11 @@ func _sync_ui_from_description(desc: Dictionary):
 		var pkey: String = str(desc[slot].get("key", "")) if has_part else ""
 		if has_part:
 			part_lbl.text = "▸ " + pkey
-			part_lbl.tooltip_text = pkey
+			part_lbl.tooltip_text = "部件 ID: " + pkey
 			part_lbl.modulate = Color(0.55, 0.87, 1.0)
 		else:
-			part_lbl.text = "▸ (none)"
-			part_lbl.tooltip_text = "No part equipped"
+			part_lbl.text = "▸ (无)"
+			part_lbl.tooltip_text = "未装备部件"
 			part_lbl.modulate = Color(0.52, 0.57, 0.65)
 
 		if _part_pickers.has(slot):
@@ -1230,12 +1339,12 @@ func _on_slot_lock_toggled(toggled_on: bool, slot: String, _btn: Button):
 func _on_unlock_all_pressed():
 	_npc_edit.unlock_all_slots()
 	_sync_lock_buttons()
-	_set_file_status("All slots unlocked.")
+	_set_file_status("已解锁全部部位。")
 
 
 func _on_recolor_pressed():
 	_npc_edit.randomize_colors_only(_active_season)
-	_set_file_status("Recolored (%s palette)" % _active_season)
+	_set_file_status("已重新配色（%s色板）" % _season_zh(_active_season))
 
 
 func _on_role_filter_toggled(toggled_on: bool):
@@ -1257,12 +1366,12 @@ func _on_accent_color_changed(col: Color, slot: String):
 
 func _on_undo_pressed():
 	if _npc_edit.undo():
-		_set_file_status("Undo")
+		_set_file_status("已撤销")
 
 
 func _on_redo_pressed():
 	if _npc_edit.redo():
-		_set_file_status("Redo")
+		_set_file_status("已重做")
 
 
 func _on_viewport_gui_input(event: InputEvent):
@@ -1298,14 +1407,14 @@ func _on_viewport_gui_input(event: InputEvent):
 
 func _load_preset_by_name(fname: String):
 	if fname == "":
-		_set_file_status("Enter filename before loading.", true)
+		_set_file_status("载入前请先输入预设名。", true)
 		return
 	var path := "res://character_maker/data/" + fname + ".npc"
 	if not FileAccess.file_exists(path):
-		_set_file_status("Not found: " + path, true)
+		_set_file_status("未找到预设文件：" + fname + ".npc", true)
 		return
 	NpcMaker.emit_signal("npc_load", fname)
-	_set_file_status("Loaded: " + path)
+	_set_file_status("已载入预设：" + fname + ".npc")
 
 
 func _on_male_pressed():
@@ -1333,7 +1442,7 @@ func _on_season_selected(idx: int):
 		return
 	_active_season = NpcMaker.SEASON_KEYS[idx]
 	_npc_edit.randomize_npc(_active_season)
-	_set_file_status("Season filter: " + _active_season)
+	_set_file_status("已切换季节筛选：" + _season_zh(_active_season))
 
 
 func _collect_stage_visuals(node: Node, out: Array[Node3D]) -> void:
@@ -1479,10 +1588,10 @@ func _on_gen_pool_pressed():
 		return
 	var saved: PackedStringArray = _npc_edit.generate_seasonal_presets(_active_season, 4)
 	if saved.is_empty():
-		_set_file_status("Gen Pool failed.", true)
+		_set_file_status("批量生成预设失败。", true)
 		return
 	_refresh_presets(saved[0])
-	_set_file_status("Generated %d %s presets (guest_%s_*)" % [saved.size(), _active_season, _active_season])
+	_set_file_status("已生成 %d 个%s预设（guest_%s_*）" % [saved.size(), _season_zh(_active_season), _active_season])
 
 
 func _on_pool_dialog_confirmed():
@@ -1494,10 +1603,10 @@ func _on_pool_dialog_confirmed():
 	var app := bool(_pool_append_cb.button_pressed) if _pool_append_cb else true
 	var saved: PackedStringArray = _npc_edit.generate_seasonal_presets(sk, cnt, sr, app)
 	if saved.is_empty():
-		_set_file_status("Gen Pool failed.", true)
+		_set_file_status("批量生成预设失败。", true)
 		return
 	_refresh_presets(saved[0])
-	_set_file_status("Generated %d %s presets (%s, %d%% senior)" % [saved.size(), sk, "appended" if app else "overwritten", roundi(sr * 100.0)])
+	_set_file_status("已生成 %d 个%s预设（%s，老年占比 %d%%）" % [saved.size(), _season_zh(sk), "追加" if app else "覆盖", roundi(sr * 100.0)])
 
 
 func _on_pool_dialog_custom_action(action: StringName):
@@ -1516,26 +1625,26 @@ func _on_pool_dialog_custom_action(action: StringName):
 	if chosen.is_empty():
 		chosen = all_presets
 	var out_abs := ProjectSettings.globalize_path("res://character_maker/exports/contact_sheet_%s.png" % sk)
-	_set_file_status("Rendering contact sheet (%d presets)..." % chosen.size())
+	_set_file_status("正在渲染角色总览图（共 %d 个预设）..." % chosen.size())
 	var saved_path := await render_contact_sheet(chosen, out_abs, 4)
 	if saved_path != "":
-		_set_file_status("Sheet OK (%d): exports/%s" % [chosen.size(), saved_path.get_file()])
+		_set_file_status("总览图完成（%d 个）：exports/%s" % [chosen.size(), saved_path.get_file()])
 	else:
-		_set_file_status("Contact sheet failed.", true)
+		_set_file_status("渲染角色总览图失败。", true)
 
 
 func _on_Save_pressed():
 	var fname: String = $CanvasLayer/C/HB/LeftControl/M/V/File/FileName.text.strip_edges()
 	if fname == "":
-		_set_file_status("Enter filename before saving.", true)
+		_set_file_status("保存前请先输入预设名。", true)
 		return
 	_npc_edit.npc_save(fname, {"season": _active_season})
 	var path := "res://character_maker/data/" + fname + ".npc"
 	if FileAccess.file_exists(path):
 		_refresh_presets(fname)
-		_set_file_status("Saved JSON: " + path)
+		_set_file_status("已保存预设（JSON v2）：" + fname + ".npc")
 	else:
-		_set_file_status("Save failed: " + path, true)
+		_set_file_status("保存失败：" + fname + ".npc", true)
 
 
 func _on_Load_pressed():
@@ -1575,7 +1684,7 @@ func _on_reset_view_pressed():
 
 func _on_to_campfire_pressed():
 	if _npc_edit.npc_description.is_empty():
-		_set_file_status("No active NPC to export.", true)
+		_set_file_status("当前没有可导出的角色。", true)
 		return
 	var raw_name: String = $CanvasLayer/C/HB/LeftControl/M/V/File/FileName.text.strip_edges()
 	var export_name: String = raw_name if raw_name != "" else (_npc_edit.npc_type + "_custom")
@@ -1586,11 +1695,11 @@ func _on_to_campfire_pressed():
 		var glb_abs := str(entry.get("glb", ""))
 		var portrait_abs := glb_abs.get_base_dir().path_join(export_name + "_portrait.png")
 		var local_portrait := ProjectSettings.globalize_path("res://character_maker/exports/portraits/" + export_name + "_portrait.png")
-		_set_file_status("Campfire OK: " + export_name + " -> " + glb_abs.get_file())
+		_set_file_status("Campfire OK: 已导出 " + export_name + " -> " + glb_abs.get_file())
 		if DisplayServer.get_name() != "headless":
 			call_deferred("_deferred_capture_single_portrait", portrait_abs, local_portrait, str(res.get("campfire_root", "")), entry)
 	else:
-		_set_file_status("Campfire failed: " + str(res.get("error", "")), true)
+		_set_file_status("导出失败：" + str(res.get("error", "")), true)
 
 
 func _deferred_capture_single_portrait(portrait_abs: String, local_portrait: String, campfire_root: String, entry: Dictionary):
@@ -1604,7 +1713,7 @@ func _deferred_capture_single_portrait(portrait_abs: String, local_portrait: Str
 func _on_batch_all_pressed():
 	var presets: PackedStringArray = CampfireExporter.list_preset_names()
 	if presets.is_empty():
-		_set_file_status("No .npc presets found to export.", true)
+		_set_file_status("未找到可导出的 .npc 预设文件。", true)
 		return
 	var force_rebuild: bool = Input.is_key_pressed(KEY_SHIFT)
 	var items := []
@@ -1616,9 +1725,9 @@ func _on_batch_all_pressed():
 		var skip_arr: Array = res.get("skipped", [])
 		if not exp_arr.is_empty() and DisplayServer.get_name() != "headless":
 			await _capture_portraits_for_batch(exp_arr, str(res.get("campfire_root", "")))
-		_set_file_status("Batch OK: %d exported, %d cached (manifest updated)" % [exp_arr.size(), skip_arr.size()])
+		_set_file_status("批量导出完成：新导出 %d 个，跳过缓存 %d 个（已更新清单）" % [exp_arr.size(), skip_arr.size()])
 	else:
-		_set_file_status("Batch failed: " + str(res.get("error", "")), true)
+		_set_file_status("批量导出失败：" + str(res.get("error", "")), true)
 
 
 func _capture_portraits_for_batch(exp_arr: Array, campfire_root: String):
