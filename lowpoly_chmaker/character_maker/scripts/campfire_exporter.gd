@@ -1,7 +1,8 @@
 extends RefCounted
 class_name CampfireExporter
 
-const BLENDER_BIN := "/Applications/Blender.app/Contents/MacOS/Blender"
+const SETTINGS_PATH := "user://chmaker_settings.cfg"
+const DEFAULT_MAC_BLENDER := "/Applications/Blender.app/Contents/MacOS/Blender"
 const BONEMAP_SHARED_REL := "assets/models/chmaker_humanoid_bonemap.tres"
 const BONEMAP_FALLBACK_REL := "assets/models/test_female/female_bonemap.tres"
 const ANIM_LIBRARY_RES := "res://assets/animations/ual1_humanoid_library.res"
@@ -11,14 +12,61 @@ const NPC_ACTOR_SCRIPT_RES := "res://scripts/characters/camp_npc_actor.gd"
 const NPC_MAKER_SCRIPT := preload("res://character_maker/scripts/npc_maker.gd")
 
 
+static func load_settings() -> Dictionary:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return {"blender_bin": "", "export_root": ""}
+	return {
+		"blender_bin": str(cfg.get_value("paths", "blender_bin", "")).strip_edges(),
+		"export_root": str(cfg.get_value("paths", "export_root", "")).strip_edges(),
+	}
+
+
+static func save_settings(blender_bin: String, export_root: String) -> bool:
+	var cfg := ConfigFile.new()
+	cfg.set_value("paths", "blender_bin", blender_bin.strip_edges())
+	cfg.set_value("paths", "export_root", export_root.strip_edges())
+	return cfg.save(SETTINGS_PATH) == OK
+
+
+static func resolve_blender_bin(explicit_bin: String = "") -> String:
+	if explicit_bin.strip_edges() != "":
+		return explicit_bin.strip_edges()
+	var saved_bin: String = str(load_settings().get("blender_bin", ""))
+	if saved_bin != "":
+		return saved_bin
+	var env_bin := OS.get_environment("CHMAKER_BLENDER_BIN").strip_edges()
+	if env_bin != "":
+		return env_bin
+	if OS.get_name() == "macOS" and FileAccess.file_exists(DEFAULT_MAC_BLENDER):
+		return DEFAULT_MAC_BLENDER
+	return "blender"
+
+
 static func resolve_campfire_root(explicit_root: String = "") -> String:
 	if explicit_root.strip_edges() != "":
 		return explicit_root.strip_edges().rstrip("/")
+	var saved_root: String = str(load_settings().get("export_root", ""))
+	if saved_root != "":
+		return saved_root.rstrip("/")
+	var env_root := OS.get_environment("CHMAKER_EXPORT_ROOT").strip_edges()
+	if env_root != "":
+		return env_root.rstrip("/")
 	var repo_parent := ProjectSettings.globalize_path("res://").rstrip("/").get_base_dir().get_base_dir()
 	var sibling := repo_parent.path_join("3D-Pixel-Campfire")
 	if FileAccess.file_exists(sibling.path_join("project.godot")):
 		return sibling
-	return "/Users/minato/Desktop/3D-Pixel-Campfire"
+	return ProjectSettings.globalize_path("res://character_maker/exports/campfire_out").rstrip("/")
+
+
+static func delete_preset(fname: String) -> bool:
+	var clean := fname.strip_edges().trim_suffix(".npc")
+	if clean == "" or clean.contains("/") or clean.contains("\\") or clean.contains(".."):
+		return false
+	var path := "res://character_maker/data/" + clean + ".npc"
+	if not FileAccess.file_exists(path):
+		return false
+	return DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK
 
 
 static func list_preset_names() -> PackedStringArray:
@@ -526,8 +574,9 @@ static func export_batch(
 		mf.close()
 
 		var pipe_path := ProjectSettings.globalize_path("res://character_maker/blender/chmaker_pipeline.py")
+		var blender_bin := resolve_blender_bin()
 		var exit_code := OS.execute(
-			BLENDER_BIN,
+			blender_bin,
 			["-b", "--python", pipe_path, "--", "export-campfire-batch", "--manifest", manifest_path],
 			blender_out,
 			true

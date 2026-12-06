@@ -62,6 +62,11 @@ var _pool_season_opt: OptionButton = null
 var _pool_count_spin: SpinBox = null
 var _pool_senior_spin: SpinBox = null
 var _pool_append_cb: CheckBox = null
+var _delete_dialog: ConfirmationDialog = null
+var _pending_delete_name: String = ""
+var _paths_dialog: AcceptDialog = null
+var _blender_path_edit: LineEdit = null
+var _export_root_edit: LineEdit = null
 var _stage_env: Environment = null
 var _ui_scale_mode_idx: int = 0
 const UI_SCALE_MODES: Array = [
@@ -82,6 +87,7 @@ func _ready():
 	_build_season_toolbar()
 	_build_preview_bar_extras()
 	_build_pool_dialog()
+	_build_manage_dialogs()
 	_apply_editor_theme()
 	_attach_skin_lock()
 	_index_ui_controls($CanvasLayer/C/HB)
@@ -245,10 +251,27 @@ func _build_season_toolbar():
 		var gen_btn := Button.new()
 		gen_btn.name = "GenPool"
 		gen_btn.text = "Gen Pool"
-		gen_btn.tooltip_text = "Generate non-duplicate seasonal guest .npc presets (4M+4F per season)"
+		gen_btn.tooltip_text = "Configure seasonal guest pool generation and Contact Sheet rendering"
 		gen_btn.custom_minimum_size.y = 32.0
 		gen_btn.pressed.connect(_on_gen_pool_pressed)
 		row.add_child(gen_btn)
+
+		var del_btn := Button.new()
+		del_btn.name = "DeletePresetBtn"
+		del_btn.text = "Del"
+		del_btn.tooltip_text = "Delete the .npc preset named in Filename (with confirmation)"
+		del_btn.modulate = Color(1.0, 0.72, 0.72, 1.0)
+		del_btn.custom_minimum_size.y = 32.0
+		del_btn.pressed.connect(_on_delete_preset_pressed)
+		row.add_child(del_btn)
+
+		var paths_btn := Button.new()
+		paths_btn.name = "PathsBtn"
+		paths_btn.text = "Paths"
+		paths_btn.tooltip_text = "Configure Blender executable and export target directory"
+		paths_btn.custom_minimum_size.y = 32.0
+		paths_btn.pressed.connect(_on_paths_pressed)
+		row.add_child(paths_btn)
 
 		left_v.add_child(row)
 		var cf_row := left_v.get_node_or_null("CampfireRow")
@@ -493,6 +516,126 @@ func _build_pool_dialog():
 	dlg.custom_action.connect(_on_pool_dialog_custom_action)
 	ui_root.add_child(dlg)
 	_pool_dialog = dlg
+
+
+func _build_manage_dialogs():
+	var ui_root := get_node_or_null("CanvasLayer/C") as Control
+	if not ui_root:
+		return
+
+	if not ui_root.has_node("DeletePresetDialog"):
+		var cdlg := ConfirmationDialog.new()
+		cdlg.name = "DeletePresetDialog"
+		cdlg.title = "Delete Preset"
+		cdlg.ok_button_text = "Delete"
+		cdlg.confirmed.connect(_on_delete_preset_confirmed)
+		ui_root.add_child(cdlg)
+		_delete_dialog = cdlg
+
+	if not ui_root.has_node("PathsDialog"):
+		var pdlg := AcceptDialog.new()
+		pdlg.name = "PathsDialog"
+		pdlg.title = "Blender & Export Paths"
+		pdlg.ok_button_text = "Save"
+		pdlg.add_cancel_button("Cancel")
+		pdlg.add_button("Reset Auto", false, "reset_defaults")
+
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 10)
+		vb.custom_minimum_size = Vector2(520.0, 0.0)
+		pdlg.add_child(vb)
+
+		var l1 := Label.new()
+		l1.text = "Blender Executable (leave blank for auto-detect):"
+		vb.add_child(l1)
+		var b_edit := LineEdit.new()
+		b_edit.placeholder_text = CampfireExporter.resolve_blender_bin()
+		b_edit.custom_minimum_size.y = 32.0
+		vb.add_child(b_edit)
+		_blender_path_edit = b_edit
+
+		var l2 := Label.new()
+		l2.text = "Export Project / Output Root (leave blank for auto-detect):"
+		vb.add_child(l2)
+		var e_edit := LineEdit.new()
+		e_edit.placeholder_text = CampfireExporter.resolve_campfire_root()
+		e_edit.custom_minimum_size.y = 32.0
+		vb.add_child(e_edit)
+		_export_root_edit = e_edit
+
+		pdlg.confirmed.connect(_on_paths_dialog_confirmed)
+		pdlg.custom_action.connect(_on_paths_dialog_custom_action)
+		ui_root.add_child(pdlg)
+		_paths_dialog = pdlg
+
+
+func _on_delete_preset_pressed():
+	var fname: String = $CanvasLayer/C/HB/LeftControl/M/V/File/FileName.text.strip_edges().trim_suffix(".npc")
+	if fname == "":
+		var picker := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V/CampfireRow/PresetPicker") as OptionButton
+		if picker and picker.selected > 0:
+			fname = picker.get_item_text(picker.selected)
+	if fname == "":
+		_set_file_status("Select or enter a preset name to delete.", true)
+		return
+	var path := "res://character_maker/data/" + fname + ".npc"
+	if not FileAccess.file_exists(path):
+		_set_file_status("Preset not found: " + fname, true)
+		return
+	_pending_delete_name = fname
+	if _delete_dialog:
+		_delete_dialog.dialog_text = "Delete preset '%s.npc'?\nThis permanently removes the file from character_maker/data/." % fname
+		_delete_dialog.popup_centered()
+
+
+func _on_delete_preset_confirmed():
+	if _pending_delete_name == "":
+		return
+	var target := _pending_delete_name
+	_pending_delete_name = ""
+	if CampfireExporter.delete_preset(target):
+		var fn_edit := get_node_or_null("CanvasLayer/C/HB/LeftControl/M/V/File/FileName") as LineEdit
+		if fn_edit and fn_edit.text.strip_edges().trim_suffix(".npc") == target:
+			fn_edit.text = ""
+		_refresh_presets()
+		_set_file_status("Deleted preset: " + target + ".npc")
+	else:
+		_set_file_status("Delete failed: " + target, true)
+
+
+func _on_paths_pressed():
+	if not _paths_dialog:
+		return
+	var cur := CampfireExporter.load_settings()
+	if _blender_path_edit:
+		_blender_path_edit.text = str(cur.get("blender_bin", ""))
+		_blender_path_edit.placeholder_text = CampfireExporter.resolve_blender_bin()
+	if _export_root_edit:
+		_export_root_edit.text = str(cur.get("export_root", ""))
+		_export_root_edit.placeholder_text = CampfireExporter.resolve_campfire_root()
+	_paths_dialog.popup_centered()
+
+
+func _on_paths_dialog_confirmed():
+	var b_val := _blender_path_edit.text.strip_edges() if _blender_path_edit else ""
+	var e_val := _export_root_edit.text.strip_edges() if _export_root_edit else ""
+	if CampfireExporter.save_settings(b_val, e_val):
+		_set_file_status("Saved paths -> export: " + CampfireExporter.resolve_campfire_root().get_file())
+	else:
+		_set_file_status("Failed to save path settings.", true)
+
+
+func _on_paths_dialog_custom_action(action: StringName):
+	if action != &"reset_defaults":
+		return
+	CampfireExporter.save_settings("", "")
+	if _blender_path_edit:
+		_blender_path_edit.text = ""
+		_blender_path_edit.placeholder_text = CampfireExporter.resolve_blender_bin()
+	if _export_root_edit:
+		_export_root_edit.text = ""
+		_export_root_edit.placeholder_text = CampfireExporter.resolve_campfire_root()
+	_set_file_status("Paths reset to auto-detect.")
 
 
 func _apply_editor_theme():
